@@ -1,0 +1,29 @@
+{
+  "name": "sap-supply-chain-lakehouse",
+  "version": "1.0.0",
+  "description": "End-to-End SAP S/4HANA Supply Chain Medallion Lakehouse, Demand Forecasting & Stochastic MRP Auto-PR Engine (Node.js + SQLite)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "generate": "node src/generator/generateSapData.js",
+    "pipeline": "node src/pipeline/runLakehousePipeline.js",
+    "test": "node --test tests/lakehouse.test.js"
+  },
+  "keywords": [
+    "sap-s4hana",
+    "sap-mm",
+    "sap-sd",
+    "supply-chain",
+    "medallion-architecture",
+    "lakehouse",
+    "demand-forecasting",
+    "mrp-engine",
+    "data-engineering",
+    "data-governance",
+    "sqlite"
+  ]
+}

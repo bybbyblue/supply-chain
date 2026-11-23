@@ -1,0 +1,868 @@
+/* ==========================================================================
+   public/styles.css
+   SAP S/4HANA Supply Chain Lakehouse — Executive Warm-Rose Enterprise Theme
+   --------------------------------------------------------------------------
+   Elevated formal edition of the Rose / Blush / Cream / Peach palette:
+   - Refined Porcelain Canvas (#FAF7F8) & Crisp White Cards (#FFFFFF)
+   - Deep Corporate Burgundy-Rose Primary (#9E3B53) & Soft Rose Highlights (#F6CED7)
+   - Warm Alabaster Cream (#FCF7EE) & Sand Accents (#F5E6D3)
+   - High-contrast Espresso-Slate Typography (#332429) & Tabular Numerics
+   ========================================================================== */
+
+:root {
+  /* Core Palette — Formal Evolution of EatEat Rose/Blush/Cream/Peach */
+  --bg-canvas: #FAF7F8;
+  --bg-surface: #FFFFFF;
+  --bg-cream: #FCF7EE;
+  --bg-blush-subtle: #FDF3F5;
+  --bg-peach-subtle: #FAF0E2;
+
+  /* Primary Corporate Rose Accents */
+  --brand-primary: #9E3B53;
+  --brand-primary-hover: #822C41;
+  --brand-rose-mid: #C86B81;
+  --brand-rose-soft: #F6CED7;
+  --brand-blush: #FBE4E9;
+  --brand-peach: #E8C59B;
+
+  /* Borders & Dividers */
+  --border-default: #E6D9DD;
+  --border-cream: #E6D5BF;
+  --border-rose: #DFB7C1;
+
+  /* Typography */
+  --text-primary: #332429;
+  --text-secondary: #68555B;
+  --text-muted: #937F85;
+
+  /* Executive Semantic Status Colors */
+  --status-critical-text: #A82843;
+  --status-critical-bg: #FCEBEE;
+  --status-critical-border: #EABAC4;
+
+  --status-warn-text: #945B1E;
+  --status-warn-bg: #FDF4E4;
+  --status-warn-border: #E5C89E;
+
+  --status-ok-text: #22694B;
+  --status-ok-bg: #EAF5EF;
+  --status-ok-border: #B2D7C3;
+
+  --status-info-text: #594A73;
+  --status-info-bg: #F3EFF9;
+  --status-info-border: #D4CAE6;
+
+  /* Layout & Elevation */
+  --sidebar-width: 256px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
+  --shadow-card: 0 2px 10px rgba(51, 36, 41, 0.045);
+  --shadow-hover: 0 6px 18px rgba(158, 59, 83, 0.09);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 14px;
+}
+
+body {
+  font-family: "Inter", "Prompt", "Sarabun", -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+
+.mono {
+  font-family: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ==========================================================================
+   Shell Layout: Fixed Executive Sidebar + Main Workspace
+   ========================================================================== */
+
+.app-layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: var(--sidebar-width);
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+}
+
+.sidebar-brand {
+  padding: 20px 20px 18px;
+  border-bottom: 1px solid var(--border-default);
+  background: linear-gradient(180deg, var(--bg-cream) 0%, var(--bg-surface) 100%);
+}
+
+.brand-eyebrow {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand-primary);
+  background: var(--brand-blush);
+  border: 1px solid var(--border-rose);
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-bottom: 8px;
+}
+
+.sidebar-brand h1 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.sidebar-brand p {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+.sidebar-nav {
+  padding: 14px 12px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-section-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 10px 10px 6px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.nav-item:hover {
+  background: var(--bg-blush-subtle);
+  color: var(--text-primary);
+}
+
+.nav-item.active {
+  background: var(--brand-blush);
+  border-color: var(--border-rose);
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+
+.nav-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nav-tcode {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-cream);
+  border: 1px solid var(--border-cream);
+  color: var(--text-secondary);
+}
+
+.nav-item.active .nav-tcode {
+  background: var(--bg-surface);
+  border-color: var(--border-rose);
+  color: var(--brand-primary);
+}
+
+.sidebar-footer {
+  padding: 14px 16px;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-cream);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.sidebar-footer-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.sidebar-footer-row strong {
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   Main Content Area & Executive Top Header
+   ========================================================================== */
+
+.main-area {
+  margin-left: var(--sidebar-width);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+  padding: 14px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+
+.topbar-title h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.topbar-title p {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-cream);
+  border: 1px solid var(--border-cream);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-ok-text);
+}
+
+.content-wrap {
+  padding: 24px 28px 48px;
+  max-width: 1440px;
+  width: 100%;
+}
+
+.view-section {
+  display: none;
+}
+
+.view-section.active {
+  display: block;
+}
+
+/* ==========================================================================
+   Buttons & Inputs (Crisp Enterprise Styling)
+   ========================================================================== */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--brand-primary-hover);
+  border-color: var(--brand-primary-hover);
+}
+
+.btn-secondary {
+  background: var(--bg-cream);
+  color: var(--text-primary);
+  border-color: var(--border-cream);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-peach-subtle);
+  border-color: var(--brand-peach);
+}
+
+.btn-outline-rose {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  border-color: var(--border-rose);
+}
+
+.btn-outline-rose:hover:not(:disabled) {
+  background: var(--brand-blush);
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+}
+
+.select-input,
+.range-input {
+  font-family: inherit;
+  font-size: 0.84rem;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 7px 11px;
+  outline: none;
+}
+
+.select-input:focus {
+  border-color: var(--brand-primary);
+}
+
+/* ==========================================================================
+   KPI Strip & Cards
+   ========================================================================== */
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.kpi-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-top: 3px solid var(--brand-rose-soft);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpi-card.accent-primary {
+  border-top-color: var(--brand-primary);
+}
+
+.kpi-card.accent-cream {
+  border-top-color: var(--brand-peach);
+  background: linear-gradient(180deg, var(--bg-cream) 0%, var(--bg-surface) 55%);
+}
+
+.kpi-card.accent-ok {
+  border-top-color: var(--status-ok-text);
+}
+
+.kpi-card.accent-critical {
+  border-top-color: var(--status-critical-text);
+}
+
+.kpi-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.kpi-value {
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.kpi-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.panel-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.panel-grid-12 {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  margin-bottom: 20px;
+  overflow: hidden;
+}
+
+.card-header {
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--border-default);
+  background: linear-gradient(180deg, #ffffff 0%, var(--bg-cream) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.card-header h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.card-header p {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.card-body {
+  padding: 18px 20px;
+}
+
+.card-body.no-pad {
+  padding: 0;
+}
+
+/* ==========================================================================
+   Tables
+   ========================================================================== */
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.83rem;
+}
+
+table.data-table thead th {
+  background: var(--bg-cream);
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border-cream);
+  white-space: nowrap;
+}
+
+table.data-table thead th.num {
+  text-align: right;
+}
+
+table.data-table tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid #F1E7EA;
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+table.data-table tbody tr:hover {
+  background: var(--bg-blush-subtle);
+}
+
+table.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* ==========================================================================
+   Badges & Status Chips
+   ========================================================================== */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.badge-critical {
+  color: var(--status-critical-text);
+  background: var(--status-critical-bg);
+  border-color: var(--status-critical-border);
+}
+
+.badge-warn {
+  color: var(--status-warn-text);
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
+}
+
+.badge-ok {
+  color: var(--status-ok-text);
+  background: var(--status-ok-bg);
+  border-color: var(--status-ok-border);
+}
+
+.badge-info {
+  color: var(--status-info-text);
+  background: var(--status-info-bg);
+  border-color: var(--status-info-border);
+}
+
+.badge-rose {
+  color: var(--brand-primary);
+  background: var(--brand-blush);
+  border-color: var(--border-rose);
+}
+
+.badge-neutral {
+  color: var(--text-secondary);
+  background: var(--bg-cream);
+  border-color: var(--border-cream);
+}
+
+/* ==========================================================================
+   ABC-XYZ 3x3 Executive Matrix
+   ========================================================================== */
+
+.matrix-grid {
+  display: grid;
+  grid-template-columns: 74px repeat(3, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.matrix-head {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 6px;
+  background: var(--bg-cream);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-cream);
+}
+
+.matrix-row-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: var(--bg-cream);
+  border: 1px solid var(--border-cream);
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: var(--brand-primary);
+  padding: 8px 4px;
+}
+
+.matrix-row-label span {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.matrix-cell {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  padding: 12px 10px;
+  text-align: center;
+  background: var(--bg-surface);
+}
+
+.matrix-cell.tier-high {
+  background: var(--bg-blush-subtle);
+  border-color: var(--border-rose);
+}
+
+.matrix-cell.tier-mid {
+  background: var(--bg-cream);
+  border-color: var(--border-cream);
+}
+
+.matrix-cell-code {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.matrix-cell-count {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 2px 0;
+}
+
+.matrix-cell-val {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   Toolbar / What-If Simulator Bar
+   ========================================================================== */
+
+.control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  background: var(--bg-cream);
+  border: 1px solid var(--border-cream);
+  border-radius: var(--radius-md);
+  margin-bottom: 18px;
+}
+
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.control-group label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.sim-highlight {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ==========================================================================
+   Medallion Architecture Pipeline Strip
+   ========================================================================== */
+
+.medallion-flow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.medallion-stage {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-card);
+}
+
+.medallion-stage.bronze {
+  border-left: 4px solid #C68B59;
+  background: linear-gradient(90deg, #FCF7F0 0%, #FFFFFF 35%);
+}
+
+.medallion-stage.silver {
+  border-left: 4px solid #8C7A82;
+  background: linear-gradient(90deg, #F9F5F7 0%, #FFFFFF 35%);
+}
+
+.medallion-stage.gold {
+  border-left: 4px solid var(--brand-primary);
+  background: linear-gradient(90deg, var(--bg-blush-subtle) 0%, #FFFFFF 35%);
+}
+
+.medallion-stage h4 {
+  font-size: 0.92rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+  color: var(--text-primary);
+}
+
+.stage-metric-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px dashed #EFE5E8;
+  font-size: 0.82rem;
+}
+
+.stage-metric-row:last-child {
+  border-bottom: none;
+}
+
+/* ==========================================================================
+   SVG Chart Container
+   ========================================================================== */
+
+.chart-container {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend-swatch {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.legend-band {
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: rgba(158, 59, 83, 0.16);
+  border: 1px solid rgba(158, 59, 83, 0.3);
+}
+
+/* ==========================================================================
+   Toast Notification
+   ========================================================================== */
+
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  background: var(--text-primary);
+  color: #ffffff;
+  padding: 12px 18px;
+  border-radius: var(--radius-sm);
+  border-left: 4px solid var(--brand-rose-soft);
+  font-size: 0.85rem;
+  font-weight: 500;
+  box-shadow: 0 10px 24px rgba(51, 36, 41, 0.22);
+  z-index: 100;
+  max-width: 440px;
+}
+
+.toast.hidden {
+  display: none;
+}
+
+/* ==========================================================================
+   Responsive Adjustments
+   ========================================================================== */
+
+@media (max-width: 1120px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .panel-grid-2,
+  .panel-grid-12,
+  .medallion-flow {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .sidebar {
+    position: static;
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-default);
+  }
+  .app-layout {
+    flex-direction: column;
+  }
+  .main-area {
+    margin-left: 0;
+  }
+  .topbar {
+    padding: 14px 16px;
+  }
+  .content-wrap {
+    padding: 16px;
+  }
+}

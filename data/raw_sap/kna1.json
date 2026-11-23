@@ -1,0 +1,44 @@
+[
+  {
+    "kunnr": "CUS-2001",
+    "name1": "Metro Express Convenience Chain",
+    "land1": "TH",
+    "ort01": "Bangkok",
+    "kukla": "A"
+  },
+  {
+    "kunnr": "CUS-2002",
+    "name1": "Siam Fresh Supermarket Group",
+    "land1": "TH",
+    "ort01": "Bangkok",
+    "kukla": "A"
+  },
+  {
+    "kunnr": "CUS-2003",
+    "name1": "Eastern Seaboard Hypermarket",
+    "land1": "TH",
+    "ort01": "Chonburi",
+    "kukla": "A"
+  },
+  {
+    "kunnr": "CUS-2004",
+    "name1": "Krungthep Wellness Mart",
+    "land1": "TH",
+    "ort01": "Nonthaburi",
+    "kukla": "B"
+  },
+  {
+    "kunnr": "CUS-2005",
+    "name1": "Central Valley Wholesale Hub",
+    "land1": "TH",
+    "ort01": "Ayutthaya",
+    "kukla": "B"
+  },
+  {
+    "kunnr": "CUS-2006",
+    "name1": "Urban Cafe & HoReCa Partners",
+    "land1": "TH",
+    "ort01": "Bangkok",
+    "kukla": "C"
+  }
+]

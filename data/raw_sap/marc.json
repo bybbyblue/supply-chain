@@ -1,0 +1,152 @@
+[
+  {
+    "matnr": "MAT-1001",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 110,
+    "minbe": 320,
+    "plifz": 4,
+    "bstmi": 120,
+    "primary_lifnr": "VND-1001"
+  },
+  {
+    "matnr": "MAT-1002",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 85,
+    "minbe": 220,
+    "plifz": 3,
+    "bstmi": 80,
+    "primary_lifnr": "VND-1002"
+  },
+  {
+    "matnr": "MAT-1003",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 90,
+    "minbe": 280,
+    "plifz": 5,
+    "bstmi": 100,
+    "primary_lifnr": "VND-1003"
+  },
+  {
+    "matnr": "MAT-1004",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 90,
+    "minbe": 260,
+    "plifz": 5,
+    "bstmi": 100,
+    "primary_lifnr": "VND-1003"
+  },
+  {
+    "matnr": "MAT-1005",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 60,
+    "minbe": 160,
+    "plifz": 4,
+    "bstmi": 60,
+    "primary_lifnr": "VND-1002"
+  },
+  {
+    "matnr": "MAT-1006",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 40,
+    "minbe": 110,
+    "plifz": 2,
+    "bstmi": 50,
+    "primary_lifnr": "VND-1004"
+  },
+  {
+    "matnr": "MAT-1007",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 50,
+    "minbe": 140,
+    "plifz": 6,
+    "bstmi": 40,
+    "primary_lifnr": "VND-1001"
+  },
+  {
+    "matnr": "MAT-1008",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 35,
+    "minbe": 85,
+    "plifz": 2,
+    "bstmi": 60,
+    "primary_lifnr": "VND-1004"
+  },
+  {
+    "matnr": "MAT-1009",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 55,
+    "minbe": 150,
+    "plifz": 5,
+    "bstmi": 80,
+    "primary_lifnr": "VND-1003"
+  },
+  {
+    "matnr": "MAT-1010",
+    "werks": "1000",
+    "dismm": "PD",
+    "eisbe": 30,
+    "minbe": 95,
+    "plifz": 7,
+    "bstmi": 40,
+    "primary_lifnr": "VND-1001"
+  },
+  {
+    "matnr": "MAT-1001",
+    "werks": "2000",
+    "dismm": "PD",
+    "eisbe": 75,
+    "minbe": 200,
+    "plifz": 4,
+    "bstmi": 120,
+    "primary_lifnr": "VND-1001"
+  },
+  {
+    "matnr": "MAT-1002",
+    "werks": "2000",
+    "dismm": "PD",
+    "eisbe": 55,
+    "minbe": 145,
+    "plifz": 3,
+    "bstmi": 80,
+    "primary_lifnr": "VND-1002"
+  },
+  {
+    "matnr": "MAT-1003",
+    "werks": "2000",
+    "dismm": "PD",
+    "eisbe": 60,
+    "minbe": 180,
+    "plifz": 5,
+    "bstmi": 100,
+    "primary_lifnr": "VND-1003"
+  },
+  {
+    "matnr": "MAT-1004",
+    "werks": "2000",
+    "dismm": "PD",
+    "eisbe": 50,
+    "minbe": 150,
+    "plifz": 5,
+    "bstmi": 100,
+    "primary_lifnr": "VND-1003"
+  },
+  {
+    "matnr": "MAT-1001",
+    "werks": "9999",
+    "dismm": "PD",
+    "eisbe": 10,
+    "minbe": 20,
+    "plifz": 0,
+    "bstmi": 10,
+    "primary_lifnr": "VND-1001"
+  }
+]

@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Local SQLite lakehouse database & generated raw/stage files
+data/lakehouse.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+
+# Environment & OS files
+.env
+.DS_Store
+Thumbs.db

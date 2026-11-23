@@ -1,0 +1,137 @@
+[
+  {
+    "matnr": "MAT-1001",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 195,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 3563
+  },
+  {
+    "matnr": "MAT-1002",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 289,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 4085
+  },
+  {
+    "matnr": "MAT-1003",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 288,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 3946
+  },
+  {
+    "matnr": "MAT-1004",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 742,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 3537
+  },
+  {
+    "matnr": "MAT-1005",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 593,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 1810
+  },
+  {
+    "matnr": "MAT-1006",
+    "werks": "1000",
+    "lgort": "0002",
+    "labst": 89,
+    "insme": 18,
+    "speme": 0,
+    "opening_stock": 2830
+  },
+  {
+    "matnr": "MAT-1007",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 822,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 1629
+  },
+  {
+    "matnr": "MAT-1008",
+    "werks": "1000",
+    "lgort": "0002",
+    "labst": 406,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 1911
+  },
+  {
+    "matnr": "MAT-1009",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 1109,
+    "insme": 0,
+    "speme": 12,
+    "opening_stock": 1949
+  },
+  {
+    "matnr": "MAT-1010",
+    "werks": "1000",
+    "lgort": "0001",
+    "labst": 225,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 741
+  },
+  {
+    "matnr": "MAT-1001",
+    "werks": "2000",
+    "lgort": "0001",
+    "labst": 707,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 2661
+  },
+  {
+    "matnr": "MAT-1002",
+    "werks": "2000",
+    "lgort": "0001",
+    "labst": 119,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 2244
+  },
+  {
+    "matnr": "MAT-1003",
+    "werks": "2000",
+    "lgort": "0001",
+    "labst": 575,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 2276
+  },
+  {
+    "matnr": "MAT-1004",
+    "werks": "2000",
+    "lgort": "0001",
+    "labst": 1107,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 2588
+  },
+  {
+    "matnr": "MAT-1004",
+    "werks": "1000",
+    "lgort": "0099",
+    "labst": -45,
+    "insme": 0,
+    "speme": 0,
+    "opening_stock": 0
+  }
+]

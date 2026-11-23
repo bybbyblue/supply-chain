@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAP S/4HANA Supply Chain Lakehouse &amp; MRP Control Tower</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <!-- ================================================================== -->
+    <!-- Executive Navigation Sidebar                                       -->
+    <!-- ================================================================== -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-eyebrow">SAP S/4HANA &bull; Lakehouse</span>
+        <h1>Supply Chain Control Tower</h1>
+        <p>Medallion ETL, Demand ML &amp; Stochastic MRP</p>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Executive &amp; Planning</div>
+        <button class="nav-item active" data-view="view-overview">
+          <span class="nav-item-left">Executive Overview</span>
+          <span class="nav-tcode">KPI</span>
+        </button>
+        <button class="nav-item" data-view="view-mrp">
+          <span class="nav-item-left">MRP Stock &amp; Auto-PR</span>
+          <span class="nav-tcode">MD04</span>
+        </button>
+        <button class="nav-item" data-view="view-forecast">
+          <span class="nav-item-left">Demand Forecasting Lab</span>
+          <span class="nav-tcode">ML30</span>
+        </button>
+
+        <div class="nav-section-label">Data Engineering &amp; ERP</div>
+        <button class="nav-item" data-view="view-governance">
+          <span class="nav-item-left">Lakehouse &amp; Data Quality</span>
+          <span class="nav-tcode">DQ</span>
+        </button>
+        <button class="nav-item" data-view="view-explorer">
+          <span class="nav-item-left">SAP ERP Table Explorer</span>
+          <span class="nav-tcode">SE16N</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-row">
+          <span>Architecture</span>
+          <strong>Medallion (B/S/G)</strong>
+        </div>
+        <div class="sidebar-footer-row">
+          <span>Latest Batch</span>
+          <strong id="sidebarBatchId" class="mono">-</strong>
+        </div>
+        <div class="sidebar-footer-row">
+          <span>As-of Date</span>
+          <strong id="sidebarAsOfDate" class="mono">-</strong>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ================================================================== -->
+    <!-- Main Executive Workspace                                           -->
+    <!-- ================================================================== -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h2 id="topbarTitle">Executive Supply Chain Overview</h2>
+          <p id="topbarSubtitle">End-to-End SAP MM/SD Inventory Health, Forecast Accuracy &amp; Automated Replenishment</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill">
+            <span class="status-dot"></span>
+            <span id="topDqPill">DQ Pass Rate: -%</span>
+          </span>
+          <button id="runPipelineBtn" class="btn btn-primary" type="button">
+            Run Lakehouse Pipeline &amp; MRP (MD01)
+          </button>
+        </div>
+      </header>
+
+      <div class="content-wrap">
+        <!-- ============================================================== -->
+        <!-- VIEW 1: EXECUTIVE OVERVIEW                                     -->
+        <!-- ============================================================== -->
+        <section id="view-overview" class="view-section active">
+          <div class="kpi-grid">
+            <div class="kpi-card accent-primary">
+              <span class="kpi-label">Total Inventory Value (MARD)</span>
+              <span class="kpi-value" id="kpiInvValue">-</span>
+              <span class="kpi-sub" id="kpiInvSub">Across 2 SAP Plants</span>
+            </div>
+            <div class="kpi-card accent-critical">
+              <span class="kpi-label">Stockout Risk / Below ROP</span>
+              <span class="kpi-value" id="kpiRiskCount">-</span>
+              <span class="kpi-sub" id="kpiRiskSub">Auto-PRs triggered in EBAN</span>
+            </div>
+            <div class="kpi-card accent-ok">
+              <span class="kpi-label">ML Forecast WAPE vs Baseline</span>
+              <span class="kpi-value" id="kpiMlWape">-</span>
+              <span class="kpi-sub" id="kpiMlImprove">Improvement vs 7D Moving Avg</span>
+            </div>
+            <div class="kpi-card accent-cream">
+              <span class="kpi-label">180-Day Gross Sales (VBAK/VBAP)</span>
+              <span class="kpi-value" id="kpiRevenue">-</span>
+              <span class="kpi-sub" id="kpiOrdersSub">Completed B2B Sales Orders</span>
+            </div>
+          </div>
+
+          <div class="panel-grid-12">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>Priority Stock Alerts &amp; Reorder Watchlist</h3>
+                  <p>Materials approaching Dynamic Safety Stock (EISBE) or Reorder Point (MINBE)</p>
+                </div>
+                <button type="button" class="btn btn-outline-rose btn-sm" onclick="switchView('view-mrp')">
+                  Open MRP Workbench (MD04)
+                </button>
+              </div>
+              <div class="card-body no-pad">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Material (MATNR)</th>
+                        <th>Plant</th>
+                        <th>Class</th>
+                        <th class="num">Unrestricted (LABST)</th>
+                        <th class="num">Dynamic ROP</th>
+                        <th class="num">DoS</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overviewRiskBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>ABC-XYZ Portfolio Matrix</h3>
+                  <p>SQL Window Pareto Revenue (A/B/C) &times; Demand Volatility (X/Y/Z)</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="abcXyzMatrix" class="matrix-grid"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>SAP Plant Performance Breakdown (WERKS)</h3>
+                  <p>Inventory valuation, average Days of Supply, and replenishment exposure per distribution hub</p>
+                </div>
+              </div>
+              <div class="card-body no-pad">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Plant (WERKS)</th>
+                        <th class="num">Active SKUs</th>
+                        <th class="num">Stock Value (THB)</th>
+                        <th class="num">Avg DoS</th>
+                        <th class="num">Action Req.</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overviewPlantBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>Recent Lakehouse Pipeline Executions</h3>
+                  <p>Append-only execution audit log (`pipeline_run_log`)</p>
+                </div>
+              </div>
+              <div class="card-body no-pad">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Batch ID</th>
+                        <th class="num">Bronze</th>
+                        <th class="num">DQ Blocked</th>
+                        <th class="num">Auto-PRs</th>
+                        <th>Pass Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overviewRunsBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW 2: MRP STOCK POSITION & AUTO-PR WORKBENCH (MD04 / ME54N)  -->
+        <!-- ============================================================== -->
+        <section id="view-mrp" class="view-section">
+          <div class="control-bar">
+            <div class="control-group">
+              <label for="filterPlant">SAP Plant (WERKS)</label>
+              <select id="filterPlant" class="select-input">
+                <option value="ALL">All Plants (1000 &amp; 2000)</option>
+                <option value="1000">1000 — Bangkok Hub</option>
+                <option value="2000">2000 — Chonburi DC</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="filterStatus">Stock Health Status</label>
+              <select id="filterStatus" class="select-input">
+                <option value="ALL">All Statuses</option>
+                <option value="CRITICAL_STOCKOUT_RISK">Critical Stockout Risk</option>
+                <option value="BELOW_ROP">Below Reorder Point</option>
+                <option value="HEALTHY">Healthy</option>
+                <option value="EXCESS_OVERSTOCK">Excess Overstock</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="simServiceLevel">What-If Service Level (Z-Score)</label>
+              <select id="simServiceLevel" class="select-input">
+                <option value="0.90">90% Service Level (Z = 1.28)</option>
+                <option value="0.95" selected>95% Service Level (Z = 1.65 — Default)</option>
+                <option value="0.98">98% Service Level (Z = 2.05)</option>
+                <option value="0.99">99% Service Level (Z = 2.33)</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="simLeadShock">Vendor Lead Time Shock</label>
+              <select id="simLeadShock" class="select-input">
+                <option value="0" selected>Baseline Actual LT (+0 days)</option>
+                <option value="2">Port / Supply Delay (+2 days)</option>
+                <option value="4">Severe Disruption (+4 days)</option>
+              </select>
+            </div>
+            <div class="sim-highlight">
+              <span id="simBadge" class="badge badge-neutral">Live MRP Mode</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>SAP Stock / Requirements List (MD04 &bull; MMBE)</h3>
+                <p>Stochastic Dynamic Safety Stock (EISBE) and Reorder Point (MINBE) combining Forecast Demand &sigma;<sub>D</sub> and Vendor Lead-Time &sigma;<sub>LT</sub></p>
+              </div>
+            </div>
+            <div class="card-body no-pad">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Material &amp; Description</th>
+                      <th>Plant</th>
+                      <th>ABC-XYZ</th>
+                      <th class="num">Unrestricted (LABST)</th>
+                      <th class="num">Open PO</th>
+                      <th class="num">Open PR</th>
+                      <th class="num">Net Avail.</th>
+                      <th class="num">Static / Dyn. EISBE</th>
+                      <th class="num">Dynamic ROP</th>
+                      <th class="num">DoS</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mrpInventoryBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>SAP Purchase Requisitions Workbench (EBAN &bull; ME54N &rarr; ME59N)</h3>
+                <p>Approve Auto-MRP Requisitions (<span class="mono">ESTKZ='B'</span>) and convert them into live Open Purchase Orders (<span class="mono">EKKO/EKPO</span>)</p>
+              </div>
+            </div>
+            <div class="card-body no-pad">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>PR No. (BANFN)</th>
+                      <th>Source (ESTKZ)</th>
+                      <th>Material</th>
+                      <th>Plant</th>
+                      <th>Vendor (LIFNR)</th>
+                      <th class="num">Order Qty (MENGE)</th>
+                      <th class="num">Est. Value (THB)</th>
+                      <th>Delivery (LFDAT)</th>
+                      <th>Release (FRGKZ)</th>
+                      <th>Action (T-Code)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="prTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW 3: DEMAND FORECASTING LAB (30-DAY ML & BACKTEST)          -->
+        <!-- ============================================================== -->
+        <section id="view-forecast" class="view-section">
+          <div class="control-bar">
+            <div class="control-group" style="min-width: 340px;">
+              <label for="forecastSkuSelect">Select Material &amp; SAP Plant (MATNR / WERKS)</label>
+              <select id="forecastSkuSelect" class="select-input"></select>
+            </div>
+            <div class="sim-highlight">
+              <span id="fcWinnerBadge" class="badge badge-ok">Winning Model: -</span>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card accent-ok">
+              <span class="kpi-label">ML Holdout WAPE (28-Day Split)</span>
+              <span class="kpi-value" id="fcMlWape">-</span>
+              <span class="kpi-sub" id="fcBaselineWapeSub">Baseline MA7 WAPE: -</span>
+            </div>
+            <div class="kpi-card accent-primary">
+              <span class="kpi-label">Accuracy Improvement vs Baseline</span>
+              <span class="kpi-value" id="fcImprovePct">-</span>
+              <span class="kpi-sub" id="fcRmseSub">RMSE comparison</span>
+            </div>
+            <div class="kpi-card accent-cream">
+              <span class="kpi-label">Learned Payday Promo Lift</span>
+              <span class="kpi-value" id="fcPaydayLift">-</span>
+              <span class="kpi-sub">End-of-month demand surge feature</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Optimal Smoothing (&alpha; / &beta; / &gamma;)</span>
+              <span class="kpi-value mono" id="fcParams" style="font-size: 1.2rem;">-</span>
+              <span class="kpi-sub">Grid-searched on temporal holdout</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 id="fcChartTitle">60-Day Actual Demand &amp; 30-Day ML Forecast Horizon</h3>
+                <p>Includes SQL Window 7-Day Moving Average, Baseline MA7 Projection, Holt-Winters + Payday Forecast, and 95% Prediction Interval</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-legend">
+                <span class="legend-item"><span class="legend-swatch" style="background:#4A353B"></span>Actual Sales Orders (VBAP)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#D9A464; height:2px;"></span>Baseline 7D Moving Avg</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#9E3B53; height:3px;"></span>ML Forecast (30-Day Horizon)</span>
+                <span class="legend-item"><span class="legend-band"></span>95% Prediction Interval</span>
+              </div>
+              <div id="forecastChartContainer" class="chart-container"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>All-SKU Temporal Backtesting Leaderboard (gold_model_backtest)</h3>
+                <p>Strict 28-day out-of-sample holdout validation across all active Plant-Material combinations</p>
+              </div>
+            </div>
+            <div class="card-body no-pad">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Material</th>
+                      <th>Plant</th>
+                      <th>ABC-XYZ</th>
+                      <th class="num">Baseline WAPE</th>
+                      <th class="num">ML WAPE</th>
+                      <th class="num">Baseline RMSE</th>
+                      <th class="num">ML RMSE</th>
+                      <th class="num">Gain (%)</th>
+                      <th>Selected Model</th>
+                    </tr>
+                  </thead>
+                  <tbody id="backtestLeaderboardBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW 4: LAKEHOUSE ARCHITECTURE & DATA GOVERNANCE (DE)          -->
+        <!-- ============================================================== -->
+        <section id="view-governance" class="view-section">
+          <div class="medallion-flow" id="medallionFlowCards"></div>
+
+          <div class="panel-grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>Vendor Lead Time &amp; OTIF Analytics (dim_vendor)</h3>
+                  <p>Actual receipt lead time computed from <span class="mono">MSEG (BWART=101) - EKKO.BEDAT</span> vs <span class="mono">MARC.PLIFZ</span></p>
+                </div>
+              </div>
+              <div class="card-body no-pad">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Vendor (LFA1)</th>
+                        <th class="num">Deliveries</th>
+                        <th class="num">Planned LT</th>
+                        <th class="num">Actual LT</th>
+                        <th class="num">Std (&sigma;<sub>LT</sub>)</th>
+                        <th class="num">OTIF %</th>
+                      </tr>
+                    </thead>
+                    <tbody id="govVendorBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>Inventory Ledger Reconciliation (MARD vs MSEG)</h3>
+                  <p>Cross-checks physical stock snapshot (<span class="mono">LABST</span>) against movement ledger (<span class="mono">Opening + 101 - 601</span>)</p>
+                </div>
+              </div>
+              <div class="card-body no-pad">
+                <div class="table-wrap" style="max-height: 310px; overflow-y: auto;">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Material / Plant</th>
+                        <th class="num">Ledger Calc.</th>
+                        <th class="num">MARD LABST</th>
+                        <th class="num">Variance</th>
+                        <th>Audit Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="govReconBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Bronze Data Quality Quarantine Audit Trail (dq_quarantine_log)</h3>
+                <p>Append-only governance ledger preserving all rejected SAP anomalies partitioned by <span class="mono">batch_id</span></p>
+              </div>
+            </div>
+            <div class="card-body no-pad">
+              <div class="table-wrap" style="max-height: 380px; overflow-y: auto;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Batch ID</th>
+                      <th>SAP Table</th>
+                      <th>Record Key</th>
+                      <th>Rule Code</th>
+                      <th>Rejection Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody id="govQuarantineBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW 5: SAP ERP TABLE EXPLORER (SE16N)                         -->
+        <!-- ============================================================== -->
+        <section id="view-explorer" class="view-section">
+          <div class="control-bar">
+            <div class="control-group" style="min-width: 360px;">
+              <label for="explorerTableSelect">Select SAP Table or Gold Analytical View (SE16N)</label>
+              <select id="explorerTableSelect" class="select-input"></select>
+            </div>
+            <div class="sim-highlight">
+              <span id="explorerCountBadge" class="badge badge-rose">0 rows</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 id="explorerTableTitle">SAP ERP Data Browser</h3>
+                <p>Read-only allowlisted SQL inspection across Bronze DQ, Silver ERP Entities, and Gold Star Schema Views</p>
+              </div>
+            </div>
+            <div class="card-body no-pad">
+              <div class="table-wrap" style="max-height: 540px; overflow-y: auto;">
+                <table class="data-table">
+                  <thead id="explorerThead"></thead>
+                  <tbody id="explorerTbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
