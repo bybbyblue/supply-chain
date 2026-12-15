@@ -95,6 +95,14 @@ function refreshInventoryPosition(db, { asOfDate, serviceLevel = 0.95, leadTimeS
     LIMIT 30
   `);
 
+  // Out-of-sample forecast error of the champion model (selected on validation, scored on holdout)
+  const forecastErrorStmt = db.prepare(`
+    SELECT
+      CASE WHEN winning_model LIKE 'Baseline%' THEN baseline_rmse ELSE ml_rmse END AS forecast_rmse
+    FROM gold_model_backtest
+    WHERE matnr = ? AND werks = ?
+  `);
+
   const upsertPosStmt = db.prepare(`
     INSERT INTO fact_inventory_position (
       matnr, werks, as_of_date, labst_unrestricted, insme_quality, speme_blocked,
@@ -134,12 +142,16 @@ function refreshInventoryPosition(db, { asOfDate, serviceLevel = 0.95, leadTimeS
     const openPr = openPrStmt.get(m.matnr, m.werks).open_pr;
     const fcAvg = forecastAvgStmt.get(m.matnr, m.werks)?.avg_fc || 10;
 
+    // sigma_D for safety stock = std dev of FORECAST ERROR (holdout RMSE), not raw demand volatility.
+    // Raw demand std includes predictable weekly/payday seasonality the forecast already explains,
+    // so it would overstate safety stock. Falls back to trailing 30-day demand std if no backtest exists.
     const trailing = trailingDemandStmt.all(m.matnr, m.werks).map(r => Number(r.order_qty));
     const tMean = trailing.length ? trailing.reduce((s, x) => s + x, 0) / trailing.length : fcAvg;
     const tVar = trailing.length > 1
       ? trailing.reduce((s, x) => s + (x - tMean) ** 2, 0) / (trailing.length - 1)
       : 0;
-    const demandStd = Number(Math.sqrt(tVar).toFixed(2));
+    const forecastRmse = forecastErrorStmt.get(m.matnr, m.werks)?.forecast_rmse;
+    const demandStd = Number((forecastRmse != null ? forecastRmse : Math.sqrt(tVar)).toFixed(2));
 
     const actualLeadMean = Number(Math.max(1, (m.avg_actual_lead_days || m.plifz) + leadTimeShock).toFixed(2));
     const actualLeadStd = Number((m.lead_time_std_days || 0.5).toFixed(2));

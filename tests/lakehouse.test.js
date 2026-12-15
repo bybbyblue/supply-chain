@@ -164,6 +164,38 @@ test("7. Time-Series Forecaster beats Baseline MA7 on seasonal + payday series w
   assert.ok(res.dailyForecasts.every(f => f.lower_ci_95 <= f.ml_forecast_qty && f.ml_forecast_qty <= f.upper_ci_95));
 });
 
+test("7b. Backtest is leakage-free: hyperparameters tuned on validation window, test window scored once", () => {
+  const records = [];
+  for (let i = 0; i < 180; i++) {
+    const dt = new Date(Date.UTC(2026, 0, 1 + i));
+    const dom = dt.getUTCDate();
+    const payday = dom >= 25 || dom <= 2 ? 1 : 0;
+    records.push({ demand_date: dt.toISOString().slice(0, 10), order_qty: 40 + (dt.getUTCDay() === 6 ? 15 : 0) + payday * 10, is_payday_window: payday });
+  }
+
+  const { backtest } = backtestAndForecastSKU(records, { testDays: 28, valDays: 28, horizon: 30 });
+  assert.equal(backtest.test_days, 28);
+  assert.equal(backtest.validation_days, 28);
+  assert.equal(backtest.fit_days, 180 - 28 - 28);
+  assert.equal(backtest.train_days, backtest.fit_days + backtest.validation_days);
+  assert.ok(Number.isFinite(backtest.ml_val_wape), "Validation WAPE (used for tuning) must be reported separately");
+});
+
+test("7c. MRP safety stock sigma uses out-of-sample forecast RMSE from gold_model_backtest", () => {
+  const db = initDatabase(":memory:");
+  runLakehousePipeline(db, generateSapDataset({ historyDays: 120 }), { batchId: "batch_sigma_01" });
+
+  const rows = db.prepare(`
+    SELECT fip.demand_std_dev,
+           CASE WHEN bt.winning_model LIKE 'Baseline%' THEN bt.baseline_rmse ELSE bt.ml_rmse END AS forecast_rmse
+    FROM fact_inventory_position fip
+    JOIN gold_model_backtest bt ON fip.matnr = bt.matnr AND fip.werks = bt.werks
+  `).all();
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.equal(r.demand_std_dev, Number(r.forecast_rmse.toFixed(2)));
+  db.close();
+});
+
 test("8. Stochastic MRP Engine responds accurately to Service Level (Z) & Lead Time Variability (sigma_LT)", () => {
   assert.equal(getZScore(0.95), 1.645);
   assert.equal(getZScore(0.99), 2.326);

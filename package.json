@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "description": "End-to-End SAP S/4HANA Supply Chain Medallion Lakehouse, Demand Forecasting & Stochastic MRP Auto-PR Engine (Node.js + SQLite)",
   "main": "src/server.js",
+  "license": "MIT",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "node src/server.js",

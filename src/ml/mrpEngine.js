@@ -1,6 +1,7 @@
 // src/ml/mrpEngine.js
 // SAP S/4HANA Stochastic MRP Engine (MD01 / MD04 / ME51N Auto-PR Logic)
-// Incorporates BOTH Demand Variability (sigma_D) & Actual Vendor Lead Time Variability (sigma_LT)
+// Incorporates BOTH Forecast-Error Variability (sigma_D = out-of-sample forecast RMSE)
+// & Actual Vendor Lead Time Variability (sigma_LT from MSEG 101 GR date - EKKO PO date)
 
 const Z_TABLE = {
   "0.85": 1.036,

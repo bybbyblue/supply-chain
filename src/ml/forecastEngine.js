@@ -147,60 +147,76 @@ function fitAndForecastHoltWintersPayday(trainRecords, horizon, { alpha = 0.25, 
 }
 
 /**
- * Full Time-Series Backtest (Walk-forward temporal holdout) + 30-Day Production Forecast
+ * Full Time-Series Backtest + 30-Day Production Forecast
+ *
+ * Leakage-free 3-way temporal split:
+ *   [ fit ............ ][ validation (valDays) ][ test (testDays) ]
+ *   - Hyperparameters (alpha, beta, gamma) and the champion model are selected on the VALIDATION window only.
+ *   - The chosen configuration is refit on fit+validation and scored ONCE on the untouched TEST window.
+ *   - Reported WAPE / MAPE / RMSE / improvement_pct therefore reflect true out-of-sample accuracy.
  */
-function backtestAndForecastSKU(dailyRecords, { testDays = 28, horizon = 30 } = {}) {
+function backtestAndForecastSKU(dailyRecords, { testDays = 28, valDays = 28, horizon = 30 } = {}) {
   const sorted = [...dailyRecords].sort((a, b) => a.demand_date.localeCompare(b.demand_date));
   if (sorted.length < testDays + 21) {
     throw new Error(`Insufficient history for time-series backtest: need at least ${testDays + 21} days`);
   }
 
   const splitIdx = sorted.length - testDays;
-  const trainSet = sorted.slice(0, splitIdx);
-  const testSet = sorted.slice(splitIdx);
+  const trainSet = sorted.slice(0, splitIdx); // fit + validation
+  const testSet = sorted.slice(splitIdx);     // untouched holdout
   const testActuals = testSet.map(r => Number(r.order_qty));
 
-  // 1. Evaluate Baseline (7-Day Moving Average)
-  const baselineTestPreds = forecastBaselineMA7(trainSet, testDays);
-  const baselineMetrics = computeAccuracyMetrics(testActuals, baselineTestPreds);
+  // Shrink validation window on short histories so the fit window keeps >= 3 weekly cycles
+  const effectiveValDays = Math.max(7, Math.min(valDays, trainSet.length - 21));
+  const fitSet = trainSet.slice(0, trainSet.length - effectiveValDays);
+  const valSet = trainSet.slice(trainSet.length - effectiveValDays);
+  const valActuals = valSet.map(r => Number(r.order_qty));
 
-  // 2. Hyperparameter Grid Search on Holt-Winters + Payday Feature Model
+  // 1. Hyperparameter Grid Search on Holt-Winters + Payday — scored on VALIDATION only
   const alphaGrid = [0.15, 0.25, 0.35];
   const betaGrid = [0.02, 0.06];
   const gammaGrid = [0.15, 0.30];
 
   let bestParams = { alpha: 0.25, beta: 0.05, gamma: 0.25 };
-  let bestMetrics = null;
-  let bestPaydayLift = 0;
+  let bestValMetrics = null;
 
   for (const alpha of alphaGrid) {
     for (const beta of betaGrid) {
       for (const gamma of gammaGrid) {
-        const res = fitAndForecastHoltWintersPayday(trainSet, testDays, { alpha, beta, gamma });
-        const metrics = computeAccuracyMetrics(testActuals, res.forecasts);
-        if (!bestMetrics || metrics.wape < bestMetrics.wape) {
-          bestMetrics = metrics;
+        const res = fitAndForecastHoltWintersPayday(fitSet, effectiveValDays, { alpha, beta, gamma });
+        const metrics = computeAccuracyMetrics(valActuals, res.forecasts);
+        if (!bestValMetrics || metrics.wape < bestValMetrics.wape) {
+          bestValMetrics = metrics;
           bestParams = { alpha, beta, gamma };
-          bestPaydayLift = res.paydayLift;
         }
       }
     }
   }
 
+  // Champion selection is also decided on VALIDATION (never on test)
+  const baselineValMetrics = computeAccuracyMetrics(valActuals, forecastBaselineMA7(fitSet, effectiveValDays));
+  const mlIsChampion = bestValMetrics.wape <= baselineValMetrics.wape;
+  const winningModel = mlIsChampion
+    ? "Holt-Winters Seasonal + Payday Feature"
+    : "Baseline 7-Day Moving Average";
+
+  // 2. Refit both models on fit+validation and score ONCE on the untouched TEST window
+  const baselineMetrics = computeAccuracyMetrics(testActuals, forecastBaselineMA7(trainSet, testDays));
+  const mlTestRun = fitAndForecastHoltWintersPayday(trainSet, testDays, bestParams);
+  const bestMetrics = computeAccuracyMetrics(testActuals, mlTestRun.forecasts);
+  const bestPaydayLift = mlTestRun.paydayLift;
+
   const improvementPct = baselineMetrics.wape > 0
     ? Number((((baselineMetrics.wape - bestMetrics.wape) / baselineMetrics.wape) * 100).toFixed(2))
     : 0;
-
-  const winningModel = bestMetrics.wape <= baselineMetrics.wape
-    ? "Holt-Winters Seasonal + Payday Feature"
-    : "Baseline 7-Day Moving Average";
 
   // 3. Refit on 100% of historical observations to forecast the next 30 days
   const prodBaseline = forecastBaselineMA7(sorted, horizon);
   const prodML = fitAndForecastHoltWintersPayday(sorted, horizon, bestParams);
 
   const lastDate = sorted[sorted.length - 1].demand_date;
-  const residStd = Math.max(1, bestMetrics.residualStd);
+  // Out-of-sample forecast error (test RMSE) drives both the 95% band and MRP safety stock sigma
+  const residStd = Math.max(1, bestMetrics.rmse);
 
   const dailyForecasts = [];
   for (let h = 1; h <= horizon; h++) {
@@ -229,7 +245,11 @@ function backtestAndForecastSKU(dailyRecords, { testDays = 28, horizon = 30 } = 
   return {
     backtest: {
       train_days: trainSet.length,
+      fit_days: fitSet.length,
+      validation_days: valSet.length,
       test_days: testSet.length,
+      baseline_val_wape: baselineValMetrics.wape,
+      ml_val_wape: bestValMetrics.wape,
       baseline_wape: baselineMetrics.wape,
       ml_wape: bestMetrics.wape,
       baseline_mape: baselineMetrics.mape,

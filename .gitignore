@@ -7,6 +7,9 @@ data/*.db-journal
 data/*.db-wal
 data/*.db-shm
 
+# Raw SAP extracts are regenerated deterministically (fixed seed) by `npm run generate` / `npm start`
+data/raw_sap/
+
 # Environment & OS files
 .env
 .DS_Store

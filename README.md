@@ -9,6 +9,23 @@
 
 ---
 
+## ภาพรวม Data Flow
+
+```mermaid
+flowchart LR
+    SRC["SAP Extracts<br/>MARA MARC MARD LFA1 KNA1<br/>VBAK/VBAP EKKO/EKPO EBAN MSEG"] --> BR["Bronze<br/>Raw staging + batch_id"]
+    BR --> DQ{"DQ Gate"}
+    DQ -- fail --> QL["dq_quarantine_log<br/>append-only"]
+    DQ -- pass --> SV["Silver<br/>Conformed entities<br/>Lead time + Stock reconciliation"]
+    SV --> GD["Gold<br/>Star schema + SQL window views"]
+    GD --> ML["Forecast Engine<br/>fit / validation / test split"]
+    ML --> MRP["Stochastic MRP<br/>EISBE / MINBE"]
+    MRP --> PR["Auto-PR in EBAN<br/>ESTKZ = B"]
+    PR --> UI["Control Tower<br/>ME54N to ME59N"]
+```
+
+---
+
 ## สถาปัตยกรรมระบบหลัก (Medallion Lakehouse + มาตรฐาน SAP ERP)
 
 ```text
@@ -26,7 +43,7 @@ SAP ERP Extracts (SD & MM)
   │  SQL Window Views: `v_daily_demand_rolling` (ค่าเฉลี่ยเคลื่อนที่ 7 วัน / เทียบสัปดาห์ก่อนด้วย LAG), `v_abc_xyz_classification` (จัดกลุ่ม Pareto ABC-XYZ)
   ▼
 [ML & SAP MRP Engine]
-  │  1. Holdout Backtest 28 วัน: เปรียบเทียบ Baseline (7D Moving Avg) กับ Holt-Winters Seasonal + Payday Feature Regression
+  │  1. Backtest แบบแบ่ง 3 ช่วง (fit / validation 28 วัน / test 28 วัน): เปรียบเทียบ Baseline (7D Moving Avg) กับ Holt-Winters Seasonal + Payday Feature Regression
   │  2. พยากรณ์ยอดขายล่วงหน้า 30 วัน พร้อมช่วงความเชื่อมั่น 95% (95% Prediction Intervals)
   │  3. คำนวณ Stochastic Dynamic Safety Stock (`EISBE`), Reorder Point (`MINBE`) และสร้างใบขอซื้ออัตโนมัติ (`EBAN`, `ESTKZ = 'B'`)
   ▼
@@ -56,7 +73,10 @@ SAP ERP Extracts (SD & MM)
 
 ## สมการ Stochastic Safety Stock & Reorder Point (`src/ml/mrpEngine.js`)
 
-แทนที่จะใช้ค่าพารามิเตอร์คงที่ใน ERP (`MARC.EISBE`) ตัว MRP Engine จะคำนวณโดยนำ **ทั้งความผันผวนของความต้องการสินค้า (`sigma_D`)** และ **ความผันผวนของระยะเวลาส่งมอบจริงจากซัพพลายเออร์ (`sigma_LT` ที่คำนวณจาก `MSEG 101 - EKKO.BEDAT`)** มาคิดร่วมกัน:
+แทนที่จะใช้ค่าพารามิเตอร์คงที่ใน ERP (`MARC.EISBE`) ตัว MRP Engine จะคำนวณโดยนำ **ทั้งความคลาดเคลื่อนของการพยากรณ์ (`sigma_D`)** และ **ความผันผวนของระยะเวลาส่งมอบจริงจากซัพพลายเออร์ (`sigma_LT` ที่คำนวณจาก `MSEG 101 - EKKO.BEDAT`)** มาคิดร่วมกัน:
+
+> [!NOTE]
+> `sigma_D` ใช้ค่า **RMSE ของโมเดลที่ชนะบนช่วง test (out-of-sample forecast error)** จาก `gold_model_backtest` ไม่ใช่ส่วนเบี่ยงเบนมาตรฐานของยอดขายดิบ เพราะยอดขายดิบรวมความผันผวนที่คาดการณ์ได้ (รอบสัปดาห์ / ช่วงเงินเดือนออก) ซึ่งโมเดลอธิบายไว้แล้ว ถ้าใช้ค่าดิบจะทำให้ Safety Stock สูงเกินจริง (ถ้า SKU ไม่มีผล backtest จะ fallback ไปใช้ส่วนเบี่ยงเบนมาตรฐานของยอดขาย 30 วันล่าสุด)
 
 ```text
 Dynamic Safety Stock (EISBE) = ceil( Z_alpha * sqrt( LT_mean * sigma_D^2 + D_forecast^2 * sigma_LT^2 ) )
@@ -68,12 +88,39 @@ Net Available Stock (MD04)    = MARD.LABST + Open PO (EKPO) + Open PR (EBAN)
 
 ---
 
+## วิธีประเมินโมเดลพยากรณ์ (Leakage-Free Backtesting)
+
+แบ่งข้อมูลตามเวลาเป็น 3 ช่วงต่อ SKU-Plant เพื่อไม่ให้ข้อมูลช่วงทดสอบรั่วไปใช้ตอนเลือกโมเดล:
+
+```text
+[ fit (124 วัน) ][ validation (28 วัน) ][ test (28 วัน) ]  -> รวม 180 วัน
+```
+
+1. **Grid Search** ค่า `alpha`, `beta`, `gamma` ของ Holt-Winters โดยวัด WAPE บนช่วง **validation** เท่านั้น
+2. เลือก **champion model** (Holt-Winters หรือ Baseline) จากผลบน validation
+3. Refit ด้วย fit + validation แล้ววัดผลบนช่วง **test ครั้งเดียว** ตัวเลขที่รายงานจึงเป็น out-of-sample จริง
+4. Refit ด้วยข้อมูลทั้งหมดเพื่อพยากรณ์ 30 วันข้างหน้า พร้อม 95% prediction interval จาก test RMSE
+
+**ผลลัพธ์บนช่วง test (14 SKU-Plant, ข้อมูลจำลอง 180 วัน, seed `20261119`):**
+
+| Model | WAPE เฉลี่ย |
+| :--- | :--- |
+| Baseline 7-Day Moving Average | 18.38% |
+| Holt-Winters Seasonal + Payday Feature | **9.02%** (ลดลงเฉลี่ย 52.05%, ชนะ 14/14 SKU) |
+
+> [!IMPORTANT]
+> ตัวเลขนี้มาจาก **ข้อมูลจำลอง** ที่มีรูปแบบรอบสัปดาห์และช่วงเงินเดือนออกชัดเจน จึงสูงกว่าที่คาดได้จากข้อมูลจริง
+
+---
+
 ## โครงสร้างโปรเจกต์ (Project Structure)
 
 ```text
-D:\project\sap-supply-chain-lakehouse\
+supply-chain/
+├── .github/workflows/ci.yml           # GitHub Actions: รันเทสต์ + pipeline บน Node 22.x / 24.x
 ├── package.json
 ├── .gitignore
+├── LICENSE
 ├── README.md
 ├── src/
 │   ├── server.js                      # HTTP Server และ REST API ในตัว (MD04, ME54N, ME59N, SE16N)
@@ -83,7 +130,7 @@ D:\project\sap-supply-chain-lakehouse\
 │   ├── generator/
 │   │   └── generateSapData.js         # ตัวจำลองข้อมูล SAP SD/MM ย้อนหลัง 180 วันแบบ Deterministic พร้อมข้อมูลผิดปกติ (DQ anomalies)
 │   ├── ml/
-│   │   ├── forecastEngine.js          # ระบบ Holdout Backtest 28 วัน และโมเดลพยากรณ์ 30 วัน (Holt-Winters + Payday)
+│   │   ├── forecastEngine.js          # Backtest แบบ fit/validation/test และโมเดลพยากรณ์ 30 วัน (Holt-Winters + Payday)
 │   │   └── mrpEngine.js               # ลอจิกคำนวณ Stochastic Safety Stock (EISBE), ROP (MINBE) และสร้าง Auto-PR
 │   └── pipeline/
 │       └── runLakehousePipeline.js    # ตัวประสานงานหลัก (Orchestrator) สำหรับ Medallion ETL + ML + MRP ครบวงจร
@@ -92,14 +139,14 @@ D:\project\sap-supply-chain-lakehouse\
 │   ├── styles.css                     # ระบบออกแบบสไตล์องค์กร (Enterprise Rose / Alabaster Design System)
 │   └── app.js                         # กราฟพยากรณ์ SVG แบบโต้ตอบ, ระบบจำลอง What-If และปุ่มจัดการเวิร์กโฟลว์ ME54N/ME59N
 └── tests/
-    └── lakehouse.test.js              # ชุดทดสอบอัตโนมัติ Unit & API Integration Tests จำนวน 12 เคส
+    └── lakehouse.test.js              # ชุดทดสอบอัตโนมัติ Unit & API Integration Tests จำนวน 14 เคส
 ```
 
 ---
 
 ## การเริ่มต้นใช้งาน (Getting Started)
 
-> **ข้อกำหนดระบบ:** Node.js `v22.5.0` ขึ้นไป (ไม่ต้องรัน `npm install` เพราะไม่มี external dependencies)
+> **ข้อกำหนดระบบ:** Node.js `v22.13.0` ขึ้นไป (เวอร์ชันที่ใช้ `node:sqlite` ได้โดยไม่ต้องใส่ flag `--experimental-sqlite`) ไม่ต้องรัน `npm install` เพราะไม่มี external dependencies
 
 ### 1. รัน Executive Dashboard และ REST API
 เมื่อรันครั้งแรก ระบบจะสร้างชุดข้อมูล SAP 180 วัน และประมวลผล Medallion Lakehouse + Forecasting + MRP Pipeline ให้อัตโนมัติ:
@@ -108,7 +155,7 @@ npm start
 ```
 จากนั้นเปิดเบราว์เซอร์ไปที่ `http://localhost:3000`
 
-### 2. รันชุดทดสอบอัตโนมัติ (12 Unit & Integration Tests)
+### 2. รันชุดทดสอบอัตโนมัติ (14 Unit & Integration Tests)
 ```bash
 npm test
 ```
@@ -118,3 +165,11 @@ npm test
 npm run generate
 npm run pipeline
 ```
+
+> ข้อมูลดิบใน `data/raw_sap/` ไม่ได้เก็บใน Git เพราะสร้างใหม่ได้ผลเหมือนเดิมทุกครั้ง (fixed seed) ด้วย `npm run generate` หรือสร้างให้อัตโนมัติตอน `npm start`
+
+---
+
+## License
+
+[MIT](LICENSE)
