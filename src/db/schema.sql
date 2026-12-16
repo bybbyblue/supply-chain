@@ -164,6 +164,15 @@ CREATE TABLE IF NOT EXISTS dq_quarantine_log (
     logged_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Bronze Ingest Manifest: one row per distinct source extract (SHA-256 of payload).
+-- Re-delivering an identical extract does NOT re-append rows to bronze_* (idempotent ingestion).
+CREATE TABLE IF NOT EXISTS bronze_ingest_manifest (
+    source_hash TEXT PRIMARY KEY,
+    first_batch_id TEXT NOT NULL,
+    row_count INTEGER NOT NULL,
+    ingested_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Lakehouse Pipeline Execution Audit Trail
 CREATE TABLE IF NOT EXISTS pipeline_run_log (
     run_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -177,6 +186,51 @@ CREATE TABLE IF NOT EXISTS pipeline_run_log (
     auto_pr_generated INTEGER NOT NULL DEFAULT 0,
     dq_pass_rate_pct REAL NOT NULL DEFAULT 100.0,
     status TEXT NOT NULL DEFAULT 'SUCCESS'
+);
+
+-- ============================================================================
+-- 1b. OPERATIONAL STORE: Write-side source of truth for documents created by this system
+--     (Auto-MRP PRs + ME54N release / ME59N PO conversion). Silver is a rebuildable
+--     projection; every pipeline run replays these rows on top of the SAP extract so
+--     user actions are never lost when Silver is reloaded.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS ops_purchase_requisitions (
+    banfn TEXT NOT NULL,
+    bnfpo TEXT NOT NULL,
+    matnr TEXT NOT NULL,
+    werks TEXT NOT NULL,
+    menge REAL NOT NULL CHECK (menge > 0),
+    meins TEXT NOT NULL,
+    badat TEXT NOT NULL,
+    lfdat TEXT NOT NULL,
+    estkz TEXT NOT NULL CHECK (estkz IN ('B', 'R')),
+    frgkz TEXT NOT NULL DEFAULT 'N' CHECK (frgkz IN ('N', 'R', 'C')),
+    lifnr TEXT NOT NULL,
+    est_netwr REAL NOT NULL DEFAULT 0,
+    converted_ebeln TEXT,
+    notes TEXT,
+    created_batch_id TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (banfn, bnfpo)
+);
+
+CREATE TABLE IF NOT EXISTS ops_purchase_orders (
+    ebeln TEXT NOT NULL,
+    ebelp TEXT NOT NULL,
+    bedat TEXT NOT NULL,
+    lifnr TEXT NOT NULL,
+    ekorg TEXT NOT NULL,
+    bsart TEXT NOT NULL,
+    banfn TEXT,
+    matnr TEXT NOT NULL,
+    werks TEXT NOT NULL,
+    menge REAL NOT NULL CHECK (menge > 0),
+    netpr REAL NOT NULL CHECK (netpr > 0),
+    elikz TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (ebeln, ebelp)
 );
 
 -- ============================================================================
@@ -397,7 +451,7 @@ CREATE TABLE IF NOT EXISTS fact_daily_demand (
     order_qty REAL NOT NULL,
     net_revenue REAL NOT NULL,
     order_count INTEGER NOT NULL,
-    is_weekend INTEGER NOT NULL DEFAULT 0,
+    is_weekend INTEGER NOT NULL DEFAULT 0, -- Peak trading day flag: Fri / Sat / Sun (Thai retail pattern)
     is_payday_window INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (matnr, werks, demand_date)
 );
@@ -465,7 +519,8 @@ CREATE TABLE IF NOT EXISTS fact_inventory_position (
 -- ============================================================================
 
 -- View 1: Rolling 7-Day Moving Average & Week-over-Week Demand (Window Functions)
-CREATE VIEW IF NOT EXISTS v_daily_demand_rolling AS
+DROP VIEW IF EXISTS v_daily_demand_rolling;
+CREATE VIEW v_daily_demand_rolling AS
 SELECT
     matnr,
     werks,
@@ -499,14 +554,15 @@ SELECT
 FROM fact_daily_demand;
 
 -- View 2: ABC-XYZ Pareto & Volatility Classification (Pure SQL Window Functions)
-CREATE VIEW IF NOT EXISTS v_abc_xyz_classification AS
+DROP VIEW IF EXISTS v_abc_xyz_classification;
+CREATE VIEW v_abc_xyz_classification AS
 WITH sku_stats AS (
     SELECT
         f.matnr,
         f.werks,
         m.maktx,
         ma.matkl,
-        COUNT(*) AS active_days,
+        SUM(CASE WHEN f.order_qty > 0 THEN 1 ELSE 0 END) AS active_days,
         ROUND(SUM(f.order_qty), 1) AS total_qty,
         ROUND(SUM(f.net_revenue), 2) AS total_revenue,
         AVG(f.order_qty) AS mean_daily_qty,
@@ -553,7 +609,8 @@ SELECT
 FROM ranked;
 
 -- View 3: Data Quality Governance Summary per Batch & Source Table
-CREATE VIEW IF NOT EXISTS v_dq_governance_summary AS
+DROP VIEW IF EXISTS v_dq_governance_summary;
+CREATE VIEW v_dq_governance_summary AS
 SELECT
     batch_id,
     source_table,

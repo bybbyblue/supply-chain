@@ -49,7 +49,15 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Safe JS string argument inside an inline HTML event handler (onclick="fn(...)").
+// HTML entities are decoded BEFORE the JS runs, so escapeHtml alone cannot protect a JS string literal;
+// JSON.stringify produces a properly escaped JS literal, then escapeHtml protects the attribute boundary.
+function jsArg(value) {
+  return escapeHtml(JSON.stringify(String(value ?? "")));
 }
 
 function showToast(msg) {
@@ -284,9 +292,9 @@ async function loadPrTable() {
 
       let actionBtn = `<span style="color:var(--text-muted);font-size:0.76rem;">Completed</span>`;
       if (pr.frgkz === "N") {
-        actionBtn = `<button type="button" class="btn btn-outline-rose btn-sm" onclick="releasePr('${escapeHtml(pr.banfn)}')">Release (ME54N)</button>`;
+        actionBtn = `<button type="button" class="btn btn-outline-rose btn-sm" onclick="releasePr(${jsArg(pr.banfn)})">Release (ME54N)</button>`;
       } else if (pr.frgkz === "R") {
-        actionBtn = `<button type="button" class="btn btn-primary btn-sm" onclick="convertPrToPo('${escapeHtml(pr.banfn)}')">Convert PO (ME59N)</button>`;
+        actionBtn = `<button type="button" class="btn btn-primary btn-sm" onclick="convertPrToPo(${jsArg(pr.banfn)})">Convert PO (ME59N)</button>`;
       }
 
       return `
@@ -346,7 +354,7 @@ async function loadForecastView() {
   if (selectEl.options.length === 0) {
     selectEl.innerHTML = data.catalog
       .map(
-        c => `<option value="${c.matnr}|${c.werks}">${c.matnr} [Plant ${c.werks}] — ${escapeHtml(c.maktx)} (${c.abc_class}${c.xyz_class})</option>`
+        c => `<option value="${escapeHtml(`${c.matnr}|${c.werks}`)}">${escapeHtml(c.matnr)} [Plant ${escapeHtml(c.werks)}] — ${escapeHtml(c.maktx)} (${c.abc_class}${c.xyz_class})</option>`
       )
       .join("");
   }
@@ -371,7 +379,7 @@ async function loadForecastView() {
   document.getElementById("backtestLeaderboardBody").innerHTML = data.allBacktests
     .map(
       b => `
-      <tr style="cursor:pointer" onclick="selectForecastSku('${escapeHtml(b.matnr)}','${escapeHtml(b.werks)}')">
+      <tr style="cursor:pointer" onclick="selectForecastSku(${jsArg(b.matnr)},${jsArg(b.werks)})">
         <td>
           <div class="mono" style="font-weight:600;color:var(--brand-primary)">${escapeHtml(b.matnr)}</div>
           <div style="font-size:0.74rem;color:var(--text-secondary)">${escapeHtml(b.maktx)}</div>
@@ -584,7 +592,7 @@ async function loadExplorerView() {
   const selectEl = document.getElementById("explorerTableSelect");
   if (selectEl.options.length === 0) {
     selectEl.innerHTML = data.availableTables
-      .map(t => `<option value="${t.name}">[${t.layer}] ${escapeHtml(t.label)}</option>`)
+      .map(t => `<option value="${escapeHtml(t.name)}">[${escapeHtml(t.layer)}] ${escapeHtml(t.label)}</option>`)
       .join("");
   }
   selectEl.value = data.table;

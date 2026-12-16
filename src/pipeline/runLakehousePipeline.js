@@ -211,6 +211,25 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
   const currentBatchId = batchId || makeBatchId();
   const { meta, tables } = dataset;
 
+  // Idempotency guard: if this exact batch_id already succeeded, skip cleanly instead of crashing on UNIQUE constraint
+  const existingRun = db.prepare("SELECT * FROM pipeline_run_log WHERE batch_id = ?").get(currentBatchId);
+  if (existingRun) {
+    return {
+      batchId: currentBatchId,
+      skipped: true,
+      status: "ALREADY_COMPLETED",
+      asOfDate: meta.endDate,
+      bronzeRows: existingRun.bronze_rows,
+      quarantinedRows: existingRun.quarantined_rows,
+      dqPassRatePct: existingRun.dq_pass_rate_pct,
+      silverRows: existingRun.silver_rows,
+      forecastRows: existingRun.forecast_rows,
+      autoPrGenerated: existingRun.auto_pr_generated
+    };
+  }
+
+  const sourceHash = crypto.createHash("sha256").update(JSON.stringify(tables)).digest("hex");
+
   let bronzeRows = 0;
   let quarantinedRows = 0;
   let silverRows = 0;
@@ -228,43 +247,51 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
   db.exec("BEGIN TRANSACTION;");
   try {
     // ------------------------------------------------------------------------
-    // STAGE 1: BRONZE INGESTION (Append raw SAP extracts tagged with batch_id)
+    // STAGE 1: BRONZE INGESTION (Idempotent via bronze_ingest_manifest SHA-256)
     // ------------------------------------------------------------------------
-    const bMara = db.prepare("INSERT INTO bronze_mara (batch_id, matnr, mtart, matkl, meins, brgew, std_price) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.mara) { bMara.run(currentBatchId, r.matnr, r.mtart, r.matkl, r.meins, r.brgew, r.std_price); bronzeRows++; }
+    const existingManifest = db.prepare("SELECT * FROM bronze_ingest_manifest WHERE source_hash = ?").get(sourceHash);
 
-    const bMakt = db.prepare("INSERT INTO bronze_makt (batch_id, matnr, spras, maktx) VALUES (?, ?, ?, ?)");
-    for (const r of tables.makt) { bMakt.run(currentBatchId, r.matnr, r.spras, r.maktx); bronzeRows++; }
+    if (!existingManifest) {
+      const bMara = db.prepare("INSERT INTO bronze_mara (batch_id, matnr, mtart, matkl, meins, brgew, std_price) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.mara) { bMara.run(currentBatchId, r.matnr, r.mtart, r.matkl, r.meins, r.brgew, r.std_price); bronzeRows++; }
 
-    const bMarc = db.prepare("INSERT INTO bronze_marc (batch_id, matnr, werks, dismm, eisbe, minbe, plifz, bstmi, primary_lifnr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.marc) { bMarc.run(currentBatchId, r.matnr, r.werks, r.dismm, r.eisbe, r.minbe, r.plifz, r.bstmi, r.primary_lifnr); bronzeRows++; }
+      const bMakt = db.prepare("INSERT INTO bronze_makt (batch_id, matnr, spras, maktx) VALUES (?, ?, ?, ?)");
+      for (const r of tables.makt) { bMakt.run(currentBatchId, r.matnr, r.spras, r.maktx); bronzeRows++; }
 
-    const bMard = db.prepare("INSERT INTO bronze_mard (batch_id, matnr, werks, lgort, labst, insme, speme, opening_stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.mard) { bMard.run(currentBatchId, r.matnr, r.werks, r.lgort, r.labst, r.insme, r.speme, r.opening_stock); bronzeRows++; }
+      const bMarc = db.prepare("INSERT INTO bronze_marc (batch_id, matnr, werks, dismm, eisbe, minbe, plifz, bstmi, primary_lifnr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.marc) { bMarc.run(currentBatchId, r.matnr, r.werks, r.dismm, r.eisbe, r.minbe, r.plifz, r.bstmi, r.primary_lifnr); bronzeRows++; }
 
-    const bLfa1 = db.prepare("INSERT INTO bronze_lfa1 (batch_id, lifnr, name1, land1, ort01) VALUES (?, ?, ?, ?, ?)");
-    for (const r of tables.lfa1) { bLfa1.run(currentBatchId, r.lifnr, r.name1, r.land1, r.ort01); bronzeRows++; }
+      const bMard = db.prepare("INSERT INTO bronze_mard (batch_id, matnr, werks, lgort, labst, insme, speme, opening_stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.mard) { bMard.run(currentBatchId, r.matnr, r.werks, r.lgort, r.labst, r.insme, r.speme, r.opening_stock); bronzeRows++; }
 
-    const bKna1 = db.prepare("INSERT INTO bronze_kna1 (batch_id, kunnr, name1, land1, ort01, kukla) VALUES (?, ?, ?, ?, ?, ?)");
-    for (const r of tables.kna1) { bKna1.run(currentBatchId, r.kunnr, r.name1, r.land1, r.ort01, r.kukla); bronzeRows++; }
+      const bLfa1 = db.prepare("INSERT INTO bronze_lfa1 (batch_id, lifnr, name1, land1, ort01) VALUES (?, ?, ?, ?, ?)");
+      for (const r of tables.lfa1) { bLfa1.run(currentBatchId, r.lifnr, r.name1, r.land1, r.ort01); bronzeRows++; }
 
-    const bVbak = db.prepare("INSERT INTO bronze_vbak (batch_id, vbeln, erdat, kunnr, vkorg, auart, waerk) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.vbak) { bVbak.run(currentBatchId, r.vbeln, r.erdat, r.kunnr, r.vkorg, r.auart, r.waerk); bronzeRows++; }
+      const bKna1 = db.prepare("INSERT INTO bronze_kna1 (batch_id, kunnr, name1, land1, ort01, kukla) VALUES (?, ?, ?, ?, ?, ?)");
+      for (const r of tables.kna1) { bKna1.run(currentBatchId, r.kunnr, r.name1, r.land1, r.ort01, r.kukla); bronzeRows++; }
 
-    const bVbap = db.prepare("INSERT INTO bronze_vbap (batch_id, vbeln, posnr, matnr, werks, kwmeng, vrkme, netwr) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.vbap) { bVbap.run(currentBatchId, r.vbeln, r.posnr, r.matnr, r.werks, r.kwmeng, r.vrkme, r.netwr); bronzeRows++; }
+      const bVbak = db.prepare("INSERT INTO bronze_vbak (batch_id, vbeln, erdat, kunnr, vkorg, auart, waerk) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.vbak) { bVbak.run(currentBatchId, r.vbeln, r.erdat, r.kunnr, r.vkorg, r.auart, r.waerk); bronzeRows++; }
 
-    const bEkko = db.prepare("INSERT INTO bronze_ekko (batch_id, ebeln, bedat, lifnr, ekorg, bsart) VALUES (?, ?, ?, ?, ?, ?)");
-    for (const r of tables.ekko) { bEkko.run(currentBatchId, r.ebeln, r.bedat, r.lifnr, r.ekorg, r.bsart); bronzeRows++; }
+      const bVbap = db.prepare("INSERT INTO bronze_vbap (batch_id, vbeln, posnr, matnr, werks, kwmeng, vrkme, netwr) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.vbap) { bVbap.run(currentBatchId, r.vbeln, r.posnr, r.matnr, r.werks, r.kwmeng, r.vrkme, r.netwr); bronzeRows++; }
 
-    const bEkpo = db.prepare("INSERT INTO bronze_ekpo (batch_id, ebeln, ebelp, banfn, matnr, werks, menge, netpr, elikz) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.ekpo) { bEkpo.run(currentBatchId, r.ebeln, r.ebelp, r.banfn, r.matnr, r.werks, r.menge, r.netpr, r.elikz); bronzeRows++; }
+      const bEkko = db.prepare("INSERT INTO bronze_ekko (batch_id, ebeln, bedat, lifnr, ekorg, bsart) VALUES (?, ?, ?, ?, ?, ?)");
+      for (const r of tables.ekko) { bEkko.run(currentBatchId, r.ebeln, r.bedat, r.lifnr, r.ekorg, r.bsart); bronzeRows++; }
 
-    const bEban = db.prepare("INSERT INTO bronze_eban (batch_id, banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat, estkz, frgkz, lifnr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.eban) { bEban.run(currentBatchId, r.banfn, r.bnfpo, r.matnr, r.werks, r.menge, r.meins, r.badat, r.lfdat, r.estkz, r.frgkz, r.lifnr); bronzeRows++; }
+      const bEkpo = db.prepare("INSERT INTO bronze_ekpo (batch_id, ebeln, ebelp, banfn, matnr, werks, menge, netpr, elikz) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.ekpo) { bEkpo.run(currentBatchId, r.ebeln, r.ebelp, r.banfn, r.matnr, r.werks, r.menge, r.netpr, r.elikz); bronzeRows++; }
 
-    const bMseg = db.prepare("INSERT INTO bronze_mseg (batch_id, mblnr, mjahr, zeile, budat, bwart, matnr, werks, lgort, menge, shkzg, ebeln, vbeln) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const r of tables.mseg) { bMseg.run(currentBatchId, r.mblnr, r.mjahr, r.zeile, r.budat, r.bwart, r.matnr, r.werks, r.lgort, r.menge, r.shkzg, r.ebeln, r.vbeln); bronzeRows++; }
+      const bEban = db.prepare("INSERT INTO bronze_eban (batch_id, banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat, estkz, frgkz, lifnr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.eban) { bEban.run(currentBatchId, r.banfn, r.bnfpo, r.matnr, r.werks, r.menge, r.meins, r.badat, r.lfdat, r.estkz, r.frgkz, r.lifnr); bronzeRows++; }
+
+      const bMseg = db.prepare("INSERT INTO bronze_mseg (batch_id, mblnr, mjahr, zeile, budat, bwart, matnr, werks, lgort, menge, shkzg, ebeln, vbeln) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of tables.mseg) { bMseg.run(currentBatchId, r.mblnr, r.mjahr, r.zeile, r.budat, r.bwart, r.matnr, r.werks, r.lgort, r.menge, r.shkzg, r.ebeln, r.vbeln); bronzeRows++; }
+
+      db.prepare("INSERT INTO bronze_ingest_manifest (source_hash, first_batch_id, row_count) VALUES (?, ?, ?)").run(
+        sourceHash, currentBatchId, bronzeRows
+      );
+    }
 
     // ------------------------------------------------------------------------
     // STAGE 2: BRONZE -> SILVER DATA QUALITY GATE & CONFORMANCE
@@ -431,6 +458,18 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
       silverRows++;
     }
 
+    // Replay operational POs created via ME59N so Silver rebuilds never lose user conversions
+    db.exec(`
+      INSERT INTO silver_purchase_orders (ebeln, ebelp, bedat, lifnr, ekorg, bsart, banfn, matnr, werks, menge, netpr, elikz)
+      SELECT ebeln, ebelp, bedat, lifnr, ekorg, bsart, banfn, matnr, werks, menge, netpr, elikz
+      FROM ops_purchase_orders
+      WHERE matnr IN (SELECT matnr FROM silver_mara) AND lifnr IN (SELECT lifnr FROM silver_lfa1)
+      ON CONFLICT(ebeln, ebelp) DO UPDATE SET
+        elikz = excluded.elikz,
+        menge = excluded.menge,
+        netpr = excluded.netpr;
+    `);
+
     // Existing Manual/Open EBAN Purchase Requisitions
     const insEban = db.prepare(`
       INSERT INTO silver_purchase_requisitions (banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat, estkz, frgkz, lifnr, est_netwr, notes)
@@ -450,6 +489,23 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
       );
       silverRows++;
     }
+
+    // Replay operational PRs & ME54N/ME59N state transitions so Silver rebuilds preserve workflow state
+    db.exec(`
+      INSERT INTO silver_purchase_requisitions (
+        banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat,
+        estkz, frgkz, lifnr, est_netwr, converted_ebeln, notes
+      )
+      SELECT
+        banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat,
+        estkz, frgkz, lifnr, est_netwr, converted_ebeln, notes
+      FROM ops_purchase_requisitions
+      WHERE matnr IN (SELECT matnr FROM silver_mara) AND lifnr IN (SELECT lifnr FROM silver_lfa1)
+      ON CONFLICT(banfn, bnfpo) DO UPDATE SET
+        frgkz = excluded.frgkz,
+        converted_ebeln = excluded.converted_ebeln,
+        notes = excluded.notes;
+    `);
 
     // Silver Derived 1: Actual Vendor Lead Times (PO BEDAT -> MSEG 101 GR BUDAT)
     const poReceipts = db.prepare(`
@@ -474,12 +530,12 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
       insLT.run(r.ebeln, r.ebelp, r.lifnr, r.matnr, r.werks, r.po_date, r.gr_date, r.planned_lead_days, actualLead, delay, isOnTime);
     }
 
-    // Silver Derived 2: Inventory Ledger Reconciliation (MARD Snapshot vs MSEG 101 - MSEG 601)
+    // Silver Derived 2: Inventory Ledger Reconciliation (MARD Snapshot vs MSEG 101/561 Inward - 601/261 Outward)
     const mardRows = db.prepare("SELECT * FROM silver_mard").all();
     const movAggStmt = db.prepare(`
       SELECT
-        COALESCE(SUM(CASE WHEN bwart = '101' THEN menge ELSE 0 END), 0) AS total_gr,
-        COALESCE(SUM(CASE WHEN bwart = '601' THEN menge ELSE 0 END), 0) AS total_gi
+        COALESCE(SUM(CASE WHEN bwart IN ('101', '561') THEN menge ELSE 0 END), 0) AS total_gr,
+        COALESCE(SUM(CASE WHEN bwart IN ('601', '261') THEN menge ELSE 0 END), 0) AS total_gi
       FROM silver_material_movements
       WHERE matnr = ? AND werks = ? AND lgort = ?
     `);
@@ -510,7 +566,8 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
       DELETE FROM dim_customer;
     `);
 
-    // Populate fact_daily_demand
+    // Populate fact_daily_demand with a complete Date Spine (startDate..endDate) per SKU-Plant
+    // Missing sales days are zero-filled so Holt-Winters weekly seasonality (t % 7) never drifts on sparse data.
     const dailyDemandAgg = db.prepare(`
       SELECT
         matnr, werks, erdat AS demand_date,
@@ -519,19 +576,37 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
         COUNT(*) AS order_count
       FROM silver_sales_orders
       GROUP BY matnr, werks, erdat
-      ORDER BY matnr, werks, erdat
     `).all();
+    const demandLookup = new Map(
+      dailyDemandAgg.map(r => [`${r.matnr}|${r.werks}|${r.demand_date}`, r])
+    );
+
+    const activeSkuPlants = db.prepare("SELECT matnr, werks FROM silver_marc ORDER BY werks, matnr").all();
+    const totalDays = daysBetween(meta.startDate, meta.endDate) + 1;
 
     const insFactDemand = db.prepare(`
       INSERT INTO fact_daily_demand (matnr, werks, demand_date, order_qty, net_revenue, order_count, is_weekend, is_payday_window)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    for (const r of dailyDemandAgg) {
-      const dow = getDayOfWeek(r.demand_date);
-      const dom = Number(r.demand_date.split("-")[2]);
-      const isWeekend = dow === 0 || dow === 5 || dow === 6 ? 1 : 0;
-      const isPayday = dom >= 25 || dom <= 2 ? 1 : 0;
-      insFactDemand.run(r.matnr, r.werks, r.demand_date, r.order_qty, r.net_revenue, r.order_count, isWeekend, isPayday);
+    for (const sp of activeSkuPlants) {
+      for (let d = 0; d < totalDays; d++) {
+        const dateStr = addDays(meta.startDate, d);
+        const row = demandLookup.get(`${sp.matnr}|${sp.werks}|${dateStr}`);
+        const dow = getDayOfWeek(dateStr);
+        const dom = Number(dateStr.split("-")[2]);
+        const isWeekend = dow === 0 || dow === 5 || dow === 6 ? 1 : 0; // Fri-Sun retail peak window
+        const isPayday = dom >= 25 || dom <= 2 ? 1 : 0;
+        insFactDemand.run(
+          sp.matnr,
+          sp.werks,
+          dateStr,
+          row ? row.order_qty : 0,
+          row ? row.net_revenue : 0,
+          row ? row.order_count : 0,
+          isWeekend,
+          isPayday
+        );
+      }
     }
 
     // Populate dim_vendor with Actual Lead Time Mean, Std Dev & OTIF %
@@ -650,11 +725,26 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
     const preMrpPositions = refreshInventoryPosition(db, { asOfDate, serviceLevel });
 
     let autoPrGenerated = 0;
-    let autoPrSeq = 2000001;
+    const maxPrNum = db.prepare(`
+      SELECT COALESCE(MAX(CAST(SUBSTR(banfn, 3) AS INTEGER)), 2000000) AS max_num
+      FROM (
+        SELECT banfn FROM ops_purchase_requisitions WHERE banfn GLOB 'PR[0-9]*'
+        UNION ALL
+        SELECT banfn FROM silver_purchase_requisitions WHERE banfn GLOB 'PR[0-9]*'
+      )
+    `).get().max_num;
+    let autoPrSeq = Math.max(2000001, maxPrNum + 1);
 
     const existingAutoPrStmt = db.prepare(`
       SELECT banfn FROM silver_purchase_requisitions
       WHERE matnr = ? AND werks = ? AND estkz = 'B' AND frgkz IN ('N', 'R')
+    `);
+
+    const insOpsEban = db.prepare(`
+      INSERT INTO ops_purchase_requisitions (
+        banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat,
+        estkz, frgkz, lifnr, est_netwr, converted_ebeln, notes, created_batch_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
     `);
 
     for (const pos of preMrpPositions) {
@@ -671,6 +761,10 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
             banfn, "00010", pos.matnr, pos.werks, pos.recommendedPrQty, mat.meins,
             asOfDate, deliveryDate, "B", "N", pos.primary_lifnr, estNetwr, note
           );
+          insOpsEban.run(
+            banfn, "00010", pos.matnr, pos.werks, pos.recommendedPrQty, mat.meins,
+            asOfDate, deliveryDate, "B", "N", pos.primary_lifnr, estNetwr, note, currentBatchId
+          );
           autoPrGenerated++;
         }
       }
@@ -680,7 +774,10 @@ function runLakehousePipeline(db, dataset, { batchId, serviceLevel = 0.95 } = {}
     refreshInventoryPosition(db, { asOfDate, serviceLevel });
 
     const completedAt = new Date().toISOString();
-    const dqPassRate = bronzeRows > 0 ? Number((((bronzeRows - quarantinedRows) / bronzeRows) * 100).toFixed(2)) : 100.0;
+    // Evaluate DQ pass rate strictly over records checked by the Bronze-to-Silver gate
+    // (excludes VBAK/EKKO headers that are joined into VBAP/EKPO line items rather than gated standalone)
+    const evaluatedRows = silverRows + quarantinedRows;
+    const dqPassRate = evaluatedRows > 0 ? Number(((silverRows / evaluatedRows) * 100).toFixed(2)) : 100.0;
 
     db.prepare(`
       INSERT INTO pipeline_run_log (

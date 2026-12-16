@@ -298,3 +298,95 @@ test("12. API Security: SAP Explorer strictly enforces table allowlist and rejec
   const badRes = await callApi("GET", "/api/sap-explorer?table=silver_mara;DROP%20TABLE%20silver_mara");
   assert.equal(badRes.status, 400);
 });
+
+test("13. Pipeline Idempotency: duplicate batch_id skips cleanly and identical extract does not duplicate Bronze rows", () => {
+  const db = initDatabase(":memory:");
+  const ds = generateSapDataset({ historyDays: 90 });
+
+  const r1 = runLakehousePipeline(db, ds, { batchId: "batch_idem_01" });
+  assert.ok(r1.bronzeRows > 0);
+  const vbapCountAfterFirst = db.prepare("SELECT COUNT(*) AS c FROM bronze_vbap").get().c;
+  assert.equal(vbapCountAfterFirst, ds.tables.vbap.length);
+
+  // Re-running exact same batch_id is a safe no-op (no UNIQUE constraint error)
+  const rSameBatch = runLakehousePipeline(db, ds, { batchId: "batch_idem_01" });
+  assert.equal(rSameBatch.skipped, true);
+  assert.equal(rSameBatch.status, "ALREADY_COMPLETED");
+
+  // Re-running identical extract under a new batch_id does NOT re-append duplicate rows into Bronze
+  const rNewBatchSameData = runLakehousePipeline(db, ds, { batchId: "batch_idem_02" });
+  assert.equal(rNewBatchSameData.bronzeRows, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM bronze_vbap").get().c, vbapCountAfterFirst);
+  db.close();
+});
+
+test("14. Operational Store Replay: ops_purchase_requisitions and ops_purchase_orders survive Silver rebuilds", () => {
+  const db = initDatabase(":memory:");
+  const ds = generateSapDataset({ historyDays: 90 });
+
+  runLakehousePipeline(db, ds, { batchId: "batch_ops_01" });
+  const autoPr = db.prepare("SELECT * FROM ops_purchase_requisitions WHERE estkz = 'B' LIMIT 1").get();
+  assert.ok(autoPr, "Auto-MRP PR must be persisted in ops_purchase_requisitions");
+
+  // Simulate operational transition to Converted ('C') + corresponding PO in ops_purchase_orders
+  db.prepare("UPDATE ops_purchase_requisitions SET frgkz = 'C', converted_ebeln = 'PO9990001' WHERE banfn = ?").run(autoPr.banfn);
+  db.prepare(`
+    INSERT INTO ops_purchase_orders (ebeln, ebelp, bedat, lifnr, ekorg, bsart, banfn, matnr, werks, menge, netpr, elikz)
+    VALUES ('PO9990001', '00010', ?, ?, 'P100', 'NB', ?, ?, ?, ?, 150, '')
+  `).run(autoPr.badat, autoPr.lifnr, autoPr.banfn, autoPr.matnr, autoPr.werks, autoPr.menge);
+
+  // Trigger a fresh pipeline rebuild; operational PR status and PO must survive in Silver
+  runLakehousePipeline(db, ds, { batchId: "batch_ops_02" });
+
+  const replayedPr = db.prepare("SELECT * FROM silver_purchase_requisitions WHERE banfn = ?").get(autoPr.banfn);
+  assert.equal(replayedPr.frgkz, "C");
+  assert.equal(replayedPr.converted_ebeln, "PO9990001");
+
+  const replayedPo = db.prepare("SELECT * FROM silver_purchase_orders WHERE ebeln = 'PO9990001'").get();
+  assert.ok(replayedPo);
+  assert.equal(replayedPo.menge, autoPr.menge);
+  db.close();
+});
+
+test("15. Date Spine & Movement 261/561 Reconciliation: missing sales days zero-fill without breaking calendar", () => {
+  const db = initDatabase(":memory:");
+  const ds = generateSapDataset({ historyDays: 90 });
+
+  // Drop all sales orders for MAT-1001 on one calendar day to create a gap
+  const droppedDate = ds.meta.startDate;
+  const droppedVbelns = new Set(
+    ds.tables.vbap
+      .filter(i => i.matnr === "MAT-1001" && i.werks === "1000")
+      .map(i => i.vbeln)
+  );
+  const vbelnsOnDay = new Set(
+    ds.tables.vbak.filter(h => h.erdat === droppedDate && droppedVbelns.has(h.vbeln)).map(h => h.vbeln)
+  );
+  ds.tables.vbap = ds.tables.vbap.filter(i => !vbelnsOnDay.has(i.vbeln));
+
+  // Inject balanced 561 (+30) and 261 (-30) movements on MAT-1001 / 1000 so net stock stays reconciled
+  ds.tables.mseg.push(
+    { mblnr: "MD88000001", mjahr: 2026, zeile: "0001", budat: droppedDate, bwart: "561", matnr: "MAT-1001", werks: "1000", lgort: "0001", menge: 30, shkzg: "S", ebeln: null, vbeln: null },
+    { mblnr: "MD88000002", mjahr: 2026, zeile: "0001", budat: droppedDate, bwart: "261", matnr: "MAT-1001", werks: "1000", lgort: "0001", menge: 30, shkzg: "H", ebeln: null, vbeln: null }
+  );
+
+  runLakehousePipeline(db, ds, { batchId: "batch_spine_01" });
+
+  const spineRows = db
+    .prepare("SELECT * FROM fact_daily_demand WHERE matnr = 'MAT-1001' AND werks = '1000' ORDER BY demand_date ASC")
+    .all();
+  assert.equal(spineRows.length, 90, "Date spine must keep all 90 calendar days");
+  assert.equal(spineRows[0].demand_date, droppedDate);
+  assert.equal(spineRows[0].order_qty, 0, "Missing sales day must be zero-filled");
+
+  const activeDays = db
+    .prepare("SELECT active_days FROM v_abc_xyz_classification WHERE matnr = 'MAT-1001' AND werks = '1000'")
+    .get().active_days;
+  assert.equal(activeDays, 89, "v_abc_xyz_classification active_days must exclude zero-demand spine days");
+
+  const recon = db
+    .prepare("SELECT reconciliation_status, variance_qty FROM silver_inventory_reconciliation WHERE matnr = 'MAT-1001' AND werks = '1000'")
+    .get();
+  assert.equal(recon.reconciliation_status, "MATCHED");
+  db.close();
+});
