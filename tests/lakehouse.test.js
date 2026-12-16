@@ -6,16 +6,18 @@ process.env.DB_PATH = ":memory:";
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Readable } = require("node:stream");
+const { Readable, Writable } = require("node:stream");
 
 const { initDatabase } = require("../src/db/database");
 const { generateSapDataset } = require("../src/generator/generateSapData");
 const { runLakehousePipeline } = require("../src/pipeline/runLakehousePipeline");
 const { backtestAndForecastSKU } = require("../src/ml/forecastEngine");
 const { getZScore, calculateStochasticMRP } = require("../src/ml/mrpEngine");
-const { server } = require("../src/server");
+const { server, db: serverDb, ensureBootstrapped } = require("../src/server");
+const runCountAtImport = serverDb.prepare("SELECT COUNT(*) AS cnt FROM pipeline_run_log").get().cnt;
 
 function makeApiCaller() {
+  ensureBootstrapped();
   const handler = server.listeners("request")[0];
   return function callApi(method, urlPath, { body = null } = {}) {
     return new Promise((resolve, reject) => {
@@ -27,15 +29,21 @@ function makeApiCaller() {
 
       let statusCode = 200;
       let resBody = "";
-      const res = {
-        writeHead(code) { statusCode = code; },
-        end(chunk = "") {
-          resBody += chunk ? String(chunk) : "";
-          let json = null;
-          try { json = JSON.parse(resBody); } catch {}
-          resolve({ status: statusCode, data: json, raw: resBody });
+      const res = new Writable({
+        write(chunk, _enc, cb) {
+          resBody += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+          cb();
         }
+      });
+      res.writeHead = code => {
+        statusCode = code;
       };
+      res.on("finish", () => {
+        let json = null;
+        try { json = JSON.parse(resBody); } catch {}
+        resolve({ status: statusCode, data: json, raw: resBody });
+      });
+      res.on("error", reject);
       Promise.resolve(handler(req, res)).catch(reject);
     });
   };
@@ -389,4 +397,58 @@ test("15. Date Spine & Movement 261/561 Reconciliation: missing sales days zero-
     .get();
   assert.equal(recon.reconciliation_status, "MATCHED");
   db.close();
+});
+
+test("16. API Integration: ME54N/ME59N PR->PO conversions persist across POST /api/pipeline/run rebuilds", async () => {
+  assert.equal(runCountAtImport, 0, "Requiring src/server.js must not eagerly run the pipeline at import time");
+
+  const callApi = makeApiCaller();
+  const prListBefore = await callApi("GET", "/api/pr");
+  let targetPr = prListBefore.data.requisitions.find(r => r.frgkz === "N");
+  let convertedEbeln;
+
+  if (targetPr) {
+    const rel = await callApi("POST", `/api/pr/${targetPr.banfn}/release`);
+    assert.equal(rel.status, 200);
+    const conv = await callApi("POST", `/api/pr/${targetPr.banfn}/convert-po`);
+    assert.equal(conv.status, 201);
+    convertedEbeln = conv.data.ebeln;
+  } else {
+    targetPr = prListBefore.data.requisitions.find(r => r.frgkz === "C");
+    assert.ok(targetPr, "Expected at least one converted PR");
+    convertedEbeln = targetPr.converted_ebeln;
+  }
+
+  // Trigger full Medallion pipeline rebuild via API
+  const rerun = await callApi("POST", "/api/pipeline/run", { body: { serviceLevel: 0.95 } });
+  assert.equal(rerun.status, 201);
+
+  // Verify the converted PR status ('C') and created PO survived the Silver rebuild
+  const prListAfter = await callApi("GET", "/api/pr");
+  const persistedPr = prListAfter.data.requisitions.find(r => r.banfn === targetPr.banfn);
+  assert.ok(persistedPr, "Converted PR must still exist after pipeline rerun");
+  assert.equal(persistedPr.frgkz, "C");
+  assert.equal(persistedPr.converted_ebeln, convertedEbeln);
+
+  const invAfter = await callApi("GET", `/api/mrp/inventory?werks=${targetPr.werks}`);
+  const itemAfter = invAfter.data.items.find(i => i.matnr === targetPr.matnr);
+  assert.ok(itemAfter.open_po_qty >= targetPr.menge, "Open PO quantity must still include converted PO after pipeline rerun");
+});
+
+test("17. API Security: static handler serves public index.html and blocks encoded path traversal", async () => {
+  const callApi = makeApiCaller();
+
+  const homeRes = await callApi("GET", "/");
+  assert.equal(homeRes.status, 200);
+  assert.ok(homeRes.raw.includes("<!DOCTYPE html>") || homeRes.raw.includes("<html"), "GET / must stream public/index.html");
+
+  const traversalSlash = await callApi("GET", "/..%2fpackage.json");
+  assert.equal(traversalSlash.status, 403);
+
+  const traversalBackslash = await callApi("GET", "/..%5cpackage.json");
+  assert.ok([403, 404].includes(traversalBackslash.status), "Encoded backslash traversal must never expose package.json");
+  assert.ok(!traversalBackslash.raw.includes('"sap-supply-chain-lakehouse"'));
+
+  const malformed = await callApi("GET", "/%E0%A4%A");
+  assert.equal(malformed.status, 400);
 });

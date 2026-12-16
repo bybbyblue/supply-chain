@@ -20,7 +20,7 @@ const { runLakehousePipeline, refreshInventoryPosition } = require("./pipeline/r
 const { calculateStochasticMRP } = require("./ml/mrpEngine");
 
 const PORT = Number(process.env.PORT) || 3000;
-const PUBLIC_DIR = path.join(__dirname, "../public");
+const PUBLIC_DIR = path.resolve(__dirname, "../public");
 const DB_PATH = process.env.DB_PATH || DEFAULT_DB_PATH;
 
 const db = initDatabase(DB_PATH);
@@ -36,10 +36,15 @@ function loadOrGenerateDataset() {
   return ds;
 }
 
-// Auto-bootstrap Lakehouse on cold start so `npm start` works immediately
-const runCount = db.prepare("SELECT COUNT(*) AS cnt FROM pipeline_run_log").get().cnt;
-if (runCount === 0) {
-  runLakehousePipeline(db, loadOrGenerateDataset());
+// Explicit, idempotent bootstrap helper (no longer runs as a side effect on `require("./server")`)
+let isBootstrapped = false;
+function ensureBootstrapped() {
+  if (isBootstrapped) return;
+  const runCount = db.prepare("SELECT COUNT(*) AS cnt FROM pipeline_run_log").get().cnt;
+  if (runCount === 0) {
+    runLakehousePipeline(db, loadOrGenerateDataset());
+  }
+  isBootstrapped = true;
 }
 
 const MIME_TYPES = {
@@ -67,6 +72,9 @@ const ALLOWED_EXPLORER_TABLES = new Map([
   ["gold_model_backtest", { label: "gold_model_backtest — ML vs Baseline Metrics (Gold)", layer: "Gold" }],
   ["v_abc_xyz_classification", { label: "v_abc_xyz_classification — SQL Pareto Window View (Gold)", layer: "Gold View" }],
   ["v_daily_demand_rolling", { label: "v_daily_demand_rolling — SQL 7D Moving Avg View (Gold)", layer: "Gold View" }],
+  ["ops_purchase_requisitions", { label: "ops_purchase_requisitions — Operational PR Store", layer: "Ops Store" }],
+  ["ops_purchase_orders", { label: "ops_purchase_orders — Operational Converted PO Store", layer: "Ops Store" }],
+  ["bronze_ingest_manifest", { label: "bronze_ingest_manifest — SHA-256 Extract Deduplication", layer: "Bronze DQ" }],
   ["dq_quarantine_log", { label: "dq_quarantine_log — Bronze Data Quality Audit Trail", layer: "Bronze DQ" }]
 ]);
 
@@ -303,6 +311,37 @@ function getForecastData(matnr, werks) {
   return { catalog, selected, history, forecasts, backtest, allBacktests };
 }
 
+function upsertOpsPrState(pr, { frgkz, convertedEbeln = null }) {
+  const latestBatchId =
+    db.prepare("SELECT batch_id FROM pipeline_run_log ORDER BY run_id DESC LIMIT 1").get()?.batch_id || "ops_api";
+  db.prepare(`
+    INSERT INTO ops_purchase_requisitions (
+      banfn, bnfpo, matnr, werks, menge, meins, badat, lfdat,
+      estkz, frgkz, lifnr, est_netwr, converted_ebeln, notes, created_batch_id, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(banfn, bnfpo) DO UPDATE SET
+      frgkz = excluded.frgkz,
+      converted_ebeln = COALESCE(excluded.converted_ebeln, ops_purchase_requisitions.converted_ebeln),
+      updated_at = datetime('now')
+  `).run(
+    pr.banfn,
+    pr.bnfpo,
+    pr.matnr,
+    pr.werks,
+    pr.menge,
+    pr.meins,
+    pr.badat,
+    pr.lfdat,
+    pr.estkz,
+    frgkz,
+    pr.lifnr,
+    pr.est_netwr,
+    convertedEbeln,
+    pr.notes || null,
+    latestBatchId
+  );
+}
+
 function getPrList() {
   return db.prepare(`
     SELECT
@@ -401,7 +440,15 @@ const server = http.createServer(async (req, res) => {
       if (pr.frgkz !== "N") {
         return sendJson(res, 400, { error: `PR ${banfn} is already in status '${pr.frgkz}' and cannot be released again` });
       }
-      db.prepare("UPDATE silver_purchase_requisitions SET frgkz = 'R' WHERE banfn = ?").run(banfn);
+      db.exec("BEGIN TRANSACTION;");
+      try {
+        db.prepare("UPDATE silver_purchase_requisitions SET frgkz = 'R' WHERE banfn = ?").run(banfn);
+        upsertOpsPrState(pr, { frgkz: "R" });
+        db.exec("COMMIT;");
+      } catch (err) {
+        db.exec("ROLLBACK;");
+        throw err;
+      }
       return sendJson(res, 200, {
         status: "RELEASED",
         tcode: "ME54N",
@@ -423,8 +470,15 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: `PR ${banfn} must be Released (ME54N) before converting to a Purchase Order` });
       }
 
-      const poCount = db.prepare("SELECT COUNT(*) AS cnt FROM silver_purchase_orders").get().cnt;
-      const newEbeln = `PO${String(4600001 + poCount).padStart(7, "0")}`;
+      const maxPoNum = db.prepare(`
+        SELECT COALESCE(MAX(CAST(SUBSTR(ebeln, 3) AS INTEGER)), 4600000) AS max_num
+        FROM (
+          SELECT ebeln FROM silver_purchase_orders WHERE ebeln GLOB 'PO[0-9]*'
+          UNION ALL
+          SELECT ebeln FROM ops_purchase_orders WHERE ebeln GLOB 'PO[0-9]*'
+        )
+      `).get().max_num;
+      const newEbeln = `PO${String(Math.max(4600001, maxPoNum + 1)).padStart(7, "0")}`;
       const unitNetPrice = pr.menge > 0 ? Number((pr.est_netwr / pr.menge).toFixed(2)) : 100;
 
       db.exec("BEGIN TRANSACTION;");
@@ -435,10 +489,21 @@ const server = http.createServer(async (req, res) => {
         `).run(newEbeln, pr.badat, pr.lifnr, pr.banfn, pr.matnr, pr.werks, pr.menge, unitNetPrice);
 
         db.prepare(`
+          INSERT INTO ops_purchase_orders (ebeln, ebelp, bedat, lifnr, ekorg, bsart, banfn, matnr, werks, menge, netpr, elikz)
+          VALUES (?, '00010', ?, ?, 'P100', 'NB', ?, ?, ?, ?, ?, '')
+          ON CONFLICT(ebeln, ebelp) DO UPDATE SET
+            elikz = excluded.elikz,
+            menge = excluded.menge,
+            netpr = excluded.netpr
+        `).run(newEbeln, pr.badat, pr.lifnr, pr.banfn, pr.matnr, pr.werks, pr.menge, unitNetPrice);
+
+        db.prepare(`
           UPDATE silver_purchase_requisitions
           SET frgkz = 'C', converted_ebeln = ?
           WHERE banfn = ?
         `).run(newEbeln, banfn);
+
+        upsertOpsPrState(pr, { frgkz: "C", convertedEbeln: newEbeln });
 
         refreshInventoryPosition(db);
         db.exec("COMMIT;");
@@ -496,9 +561,20 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // 10. Static Frontend Assets from public/
-    const safePath = path.normalize(pathname === "/" ? "/index.html" : pathname).replace(/^(\.\.[/\\])+/, "");
-    const filePath = path.join(PUBLIC_DIR, safePath);
+    // 10. Static Frontend Assets from public/ (strictly confined to PUBLIC_DIR)
+    let decodedPathname;
+    try {
+      decodedPathname = decodeURIComponent(pathname === "/" ? "/index.html" : pathname);
+    } catch {
+      return sendJson(res, 400, { error: "Malformed URL path" });
+    }
+    if (decodedPathname.includes("\0")) {
+      return sendJson(res, 400, { error: "Invalid URL path" });
+    }
+    const filePath = path.resolve(PUBLIC_DIR, "." + decodedPathname);
+    if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
+      return sendJson(res, 403, { error: "Forbidden" });
+    }
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       const ext = path.extname(filePath).toLowerCase();
       res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
@@ -513,6 +589,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
+  ensureBootstrapped();
   server.listen(PORT, () => {
     console.log("=================================================================");
     console.log("SAP S/4HANA Supply Chain Lakehouse & Stochastic MRP Control Tower");
@@ -524,5 +601,6 @@ if (require.main === module) {
 
 module.exports = {
   server,
-  db
+  db,
+  ensureBootstrapped
 };

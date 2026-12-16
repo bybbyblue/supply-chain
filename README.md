@@ -13,15 +13,18 @@
 
 ```mermaid
 flowchart LR
-    SRC["SAP Extracts<br/>MARA MARC MARD LFA1 KNA1<br/>VBAK/VBAP EKKO/EKPO EBAN MSEG"] --> BR["Bronze<br/>Raw staging + batch_id"]
-    BR --> DQ{"DQ Gate"}
+    SRC["SAP Extracts<br/>MARA MARC MARD LFA1 KNA1<br/>VBAK/VBAP EKKO/EKPO EBAN MSEG"] --> MAN{"SHA-256 Manifest<br/>bronze_ingest_manifest"}
+    MAN -- new extract --> BR["Bronze<br/>Raw staging + batch_id"]
+    MAN -- duplicate --> DQ{"DQ Gate"}
+    BR --> DQ
     DQ -- fail --> QL["dq_quarantine_log<br/>append-only"]
     DQ -- pass --> SV["Silver<br/>Conformed entities<br/>Lead time + Stock reconciliation"]
-    SV --> GD["Gold<br/>Star schema + SQL window views"]
+    OPS["Operational Store<br/>ops_purchase_requisitions<br/>ops_purchase_orders"] -- replay on rebuild --> SV
+    SV --> GD["Gold<br/>Star schema + Date Spine<br/>+ SQL window views"]
     GD --> ML["Forecast Engine<br/>fit / validation / test split"]
     ML --> MRP["Stochastic MRP<br/>EISBE / MINBE"]
-    MRP --> PR["Auto-PR in EBAN<br/>ESTKZ = B"]
-    PR --> UI["Control Tower<br/>ME54N to ME59N"]
+    MRP --> OPS
+    UI["Control Tower<br/>ME54N to ME59N"] <--> OPS
 ```
 
 ---
@@ -33,13 +36,13 @@ SAP ERP Extracts (SD & MM)
   │  Master Data: MARA, MAKT, MARC, MARD, LFA1, KNA1
   │  Transactional: VBAK/VBAP (O2C), EKKO/EKPO & EBAN (P2P), MSEG (101/601)
   ▼
-[Bronze Layer] ตาราง Staging ข้อมูลดิบจาก SAP + ด่านคัดกรองคุณภาพข้อมูลแบบ Append-Only (`dq_quarantine_log`)
+[Bronze Layer] ตาราง Staging ข้อมูลดิบจาก SAP + SHA-256 Deduplication (`bronze_ingest_manifest`) + ด่านคัดกรองคุณภาพข้อมูลแบบ Append-Only (`dq_quarantine_log`)
   │  ตรวจจับรายการ VBAP ที่ไม่มี Header (Orphan), สต็อก LABST ติดลบ, รหัสเคลื่อนไหว BWART ไม่รองรับ,
-  │  ค่าพารามิเตอร์ MARC MRP ไม่ถูกต้อง และราคา EKPO เป็นศูนย์ — แยกบันทึกตาม `batch_id`
+  │  ค่าพารามิเตอร์ MARC MRP ไม่ถูกต้อง และราคา EKPO เป็นศูนย์ — แยกบันทึกตาม `batch_id` (Idempotent retry)
   ▼
-[Silver Layer] ข้อมูล SAP ที่ผ่านการตรวจสอบและปรับมาตรฐานแล้ว + กระทบยอดสต็อก (`MARD` vs `MSEG`) + คำนวณ Vendor Lead Time จริง (`EKKO` -> `MSEG 101`)
+[Silver Layer] ข้อมูล SAP ที่ผ่านการตรวจสอบแล้ว + Replay สถานะงานจาก Operational Store (`ops_*`) + กระทบยอดสต็อก (`MARD` vs `MSEG` 101/561 & 601/261) + คำนวณ Vendor Lead Time จริง (`EKKO` -> `MSEG 101`)
   ▼
-[Gold Layer] Star Schema (`dim_material`, `dim_vendor`, `dim_customer`, `fact_daily_demand`, `fact_inventory_position`)
+[Gold Layer] Star Schema (`dim_material`, `dim_vendor`, `dim_customer`, `fact_daily_demand` พร้อม Continuous Date Spine, `fact_inventory_position`)
   │  SQL Window Views: `v_daily_demand_rolling` (ค่าเฉลี่ยเคลื่อนที่ 7 วัน / เทียบสัปดาห์ก่อนด้วย LAG), `v_abc_xyz_classification` (จัดกลุ่ม Pareto ABC-XYZ)
   ▼
 [ML & SAP MRP Engine]
@@ -63,8 +66,10 @@ SAP ERP Extracts (SD & MM)
 | `LFA1` / `KNA1` | Master Data | ข้อมูลหลักผู้ขาย/ซัพพลายเออร์ (`LIFNR`) และข้อมูลหลักลูกค้า B2B (`KUNNR`) |
 | `VBAK` / `VBAP` | O2C Transaction | หัวเอกสารและรายการใบสั่งขาย (`VBELN`, `POSNR`, `KWMENG`, `NETWR`) |
 | `EKKO` / `EKPO` | P2P Transaction | หัวเอกสารและรายการใบสั่งซื้อ (`EBELN`, `EBELP`, `MENGE`, `NETPR`, `ELIKZ`) |
-| `MSEG` | MM-IM Movement | เอกสารการเคลื่อนไหวสินค้า (`BWART = '101'` รับสินค้าเข้าจาก PO, `BWART = '601'` ตัดจ่ายสินค้าตามใบสั่งขาย) |
+| `MSEG` | MM-IM Movement | เอกสารการเคลื่อนไหวสินค้า (`BWART` รับเข้า `101`/`561` และตัดจ่าย `601`/`261`) |
 | `EBAN` | MRP Output | ใบขอซื้อ Purchase Requisitions (`ESTKZ = 'B'` สร้างอัตโนมัติจาก MRP เทียบกับ `'R'` สร้างเอง; `FRGKZ = N / R / C`) |
+| `ops_purchase_requisitions` / `ops_purchase_orders` | Operational Store | ตารางเก็บสถานะจริงฝั่งแอปพลิเคชัน (Auto-PR, การอนุมัติ `ME54N`, การแปลงเป็น PO `ME59N`) เพื่อนำกลับมา Replay เมื่อสร้าง Silver ใหม่ |
+| `bronze_ingest_manifest` | Governance | บันทึกค่า SHA-256 ของชุดข้อมูลดิบเพื่อป้องกันการโหลดซ้ำเข้า Bronze (Idempotent Ingestion) |
 | `dq_quarantine_log` | Governance | บันทึกประวัติตรวจสอบคุณภาพข้อมูลแบบ Append-Only แยกตาม `batch_id` |
 | `v_abc_xyz_classification` | Gold View | SQL Window View จัดกลุ่มสินค้าตามสัดส่วนรายได้ Pareto (ABC) และความผันผวนของอุปสงค์ (XYZ) |
 | `v_daily_demand_rolling` | Gold View | SQL Window View คำนวณค่าเฉลี่ยเคลื่อนที่ 7 วัน (`ROWS BETWEEN 6 PRECEDING AND CURRENT ROW`) และเทียบสัปดาห์ก่อนหน้าด้วย `LAG(7)` |
@@ -113,6 +118,14 @@ Net Available Stock (MD04)    = MARD.LABST + Open PO (EKPO) + Open PR (EBAN)
 
 ---
 
+## การออกแบบด้าน Data Engineering (Idempotency, Operational Store & Date Spine)
+
+- **Idempotent Pipeline & Bronze Deduplication:** ป้องกันการรัน `batch_id` ซ้ำด้วย `pipeline_run_log` และตรวจลายนิ้วมือข้อมูลดิบ (SHA-256) ใน `bronze_ingest_manifest` หากส่งไฟล์ชุดเดิมซ้ำ ตาราง `bronze_*` จะไม่เกิดแถวซ้ำซ้อน
+- **แยก Operational Store ออกจาก Silver Projection:** การสร้าง Auto-PR และการกดอนุมัติ/แปลงใบสั่งซื้อผ่าน API (`ME54N` / `ME59N`) จะบันทึกใน `ops_purchase_requisitions` และ `ops_purchase_orders` ภายใต้ SQLite Transaction เดียวกัน ทำให้เมื่อสั่งรัน Pipeline ใหม่ (`POST /api/pipeline/run`) สถานะใบขอซื้อและ PO ที่แปลงแล้วจะถูก Replay กลับมาครบถ้วนไม่สูญหาย
+- **Continuous Calendar Date Spine:** ตาราง `fact_daily_demand` สร้างแกนวันที่ต่อเนื่องครบทุกวันต่อ `MATNR + WERKS` และเติม `0` ในวันที่ไม่มีคำสั่งขาย เพื่อป้องกันไม่ให้ดัชนีฤดูกาลรายสัปดาห์ (`t % 7`) ของ Holt-Winters คลาดเคลื่อนเมื่อข้อมูลจริงมีวันว่าง
+
+---
+
 ## โครงสร้างโปรเจกต์ (Project Structure)
 
 ```text
@@ -139,7 +152,7 @@ supply-chain/
 │   ├── styles.css                     # ระบบออกแบบสไตล์องค์กร (Enterprise Rose / Alabaster Design System)
 │   └── app.js                         # กราฟพยากรณ์ SVG แบบโต้ตอบ, ระบบจำลอง What-If และปุ่มจัดการเวิร์กโฟลว์ ME54N/ME59N
 └── tests/
-    └── lakehouse.test.js              # ชุดทดสอบอัตโนมัติ Unit & API Integration Tests จำนวน 14 เคส
+    └── lakehouse.test.js              # ชุดทดสอบอัตโนมัติ Unit & API Integration Tests จำนวน 19 เคส
 ```
 
 ---
@@ -155,7 +168,7 @@ npm start
 ```
 จากนั้นเปิดเบราว์เซอร์ไปที่ `http://localhost:3000`
 
-### 2. รันชุดทดสอบอัตโนมัติ (14 Unit & Integration Tests)
+### 2. รันชุดทดสอบอัตโนมัติ (19 Unit & Integration Tests)
 ```bash
 npm test
 ```
